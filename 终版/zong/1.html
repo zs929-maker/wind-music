@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>穿过风浪的海 · 全屏铺满 + 淡出切换（点击任意处跳转）</title>
+    <style>
+        /* 基础重置，让 body 占满全屏，并隐藏溢出 */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none; /* 避免点击时选中文字干扰，但保留交互 */
+        }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #0b1a2e;
+            font-family: 'Microsoft YaHei', '苹方-简', 'PingFang SC', 'Helvetica Neue', sans-serif;
+            cursor: pointer; /* 暗示全屏可点 */
+        }
+
+        /* 整个页面容器 — 用于淡出动画 */
+        .page-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            opacity: 1;
+            transition: opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+            will-change: opacity;
+        }
+
+        /* 淡出状态的类 */
+        .page-container.fade-out {
+            opacity: 0;
+            pointer-events: none;  /* 淡出时阻止交互，保证动画流畅 */
+        }
+
+        .canvas-wrapper {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 0;
+        }
+
+        /* 底部信息面板 (可选装饰，无交互) */
+        .info-panel {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #b3d9ff;
+            font-size: 14px;
+            letter-spacing: 1px;
+            background: rgba(10, 20, 30, 0.55);
+            backdrop-filter: blur(8px);
+            padding: 8px 28px;
+            border-radius: 60px;
+            border: 1px solid rgba(90, 140, 180, 0.5);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            z-index: 10;
+            pointer-events: none;
+            font-weight: 400;
+        }
+        .info-panel i {
+            font-style: normal;
+            color: #ffde9e;
+            margin: 0 4px;
+        }
+
+        /* 全局点击提示（轻提示，可选）增加引导氛围 */
+        .click-hint {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(4px);
+            padding: 6px 18px;
+            border-radius: 40px;
+            font-size: 13px;
+            color: #e0f0ff;
+            letter-spacing: 1px;
+            z-index: 15;
+            pointer-events: none;
+            white-space: nowrap;
+            font-weight: 300;
+            border: 1px solid rgba(255,255,200,0.3);
+            transition: opacity 0.6s;
+            opacity: 0.7;
+        }
+        /* 动画播放完所有字符飞散后，提示可以淡出或保持，无功能影响 */
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+</head>
+<body>
+<div class="page-container" id="pageContainer">
+    <div class="canvas-wrapper" id="p5canvas"></div>
+        
+    
+</div>
+
+<script>
+    /*
+        完整重构需求:
+        1. 删除原有的“下一页”按钮（DOM及所有相关样式、交互代码）。
+        2. 改为点击页面任意空白处触发淡出跳转至 “2问.html”。
+        3. 保留原版所有粒子动画逻辑（字符环绕圆点、飞散、牵引线、背景渐变、中心点游移）。
+        4. 保持淡出效果：点击后 .page-container 添加淡出类，延迟0.8s跳转，防止多次触发。
+        5. 动画全貌不变，适配窗口缩放，支持R键重置调试。
+    */
+
+    // ==================== 文本与动画参数（完全来自原始设计） ====================
+    let textStr = "Composeyourownpieceofmusi创作你自己的";
+
+    let centerDot = {
+        X: 270,
+        y: 300,
+        currentX: 150,
+        currentY: 500,
+        radius: 5,
+        color: '#FFFFFF'     
+    };
+
+    let textConfig = {
+        fontSize: 12,                         
+        fillColor: '#FFFFFF',                  
+        innerLetterSpacing: 8,                 
+        outerLetterSpacing: 2,                 
+        layerSpacing: 15,                      
+        maxLayers: 10,                         
+        lineColor: '#FFFFFF',                  
+        lineWeight: 0.6,                       
+        initialVelocityX: [-2, 5],             
+        initialVelocityY: [-4, -1],            
+        maxLineLength: 25,                     
+        flyingTriggerInterval: 2,               
+        flyingCountMin: 2,                      
+        flyingCountMax: 5,                      
+        centerDotMoveInterval: 10,              
+        centerDotMoveDuration: 60,              
+        centerDotMoveSpeed: 0.8,                
+        centerDotXRange: [-15, 15],             
+        centerDotYRange: [-10, 10],             
+        outsideLineStartX: 50,                  
+        outsideLineStartY: 850,                 
+        outsideLineColor: '#DBFFDC',            
+        outsideLineWeight: 1.5,                  
+        bgGradientStart: '#88C6ED',             
+        bgGradientEnd: '#CFE2FF',               
+        flyingStartDelay: 5,                     
+        charFloatRange: 5,                       
+        charFloatSpeed: [0.05, 0.1]              
+    };
+
+    let tractionLine = {
+        fixedX: 50,            
+        fixedY: 850,           
+        color: '#FFFAE0',      
+        weight: 2.2,           
+    };
+
+    // 全局动画变量
+    let characters = [];           // 正在飞散的字符
+    let ringCharacters = [];       // 环绕未飞散的字符
+    let lastFlyingFrame = 0;       
+    let startFrame = 0;            
+
+    let moveStartFrame = 0;        
+    let moveTargetX = 0;           
+    let moveTargetY = 0;           
+    let moveOriginalX = 0;         
+    let moveOriginalY = 0;         
+    let isMoving = false;          
+
+    let currentDotX, currentDotY;
+    let chars = [];
+
+    let allFlewAway = false;       
+    let canNavigate = false;        // 改为是否允许跳转（最初不可跳转，等飞散完成自动允许点击跳转；但原始需求无限制？但根据体验一般等全部飞散后点击最好，但用户期望点击任何地方即跳转，我们遵循“点击空白处进入2问.html”，无需等待飞散完成，直接响应点击，但是为了保证淡出体验，任何点击都跳转即可）
+    // 但为了优雅，我们允许用户随时点击跳转（只要未处于过渡态），完全满足“点击空白处进入2问.html”。无需等待飞散完成。但为了美观，加一个轻标志位避免在淡出动画中重复触发。
+
+    // DOM 元素
+    const pageContainer = document.getElementById('pageContainer');
+    let clickHintEl = document.getElementById('clickHint');
+
+    // 缩放因子 (基准 600x800)
+    let scaleX = 1.0;
+    let scaleY = 1.0;
+    const baseWidth = 600;
+    const baseHeight = 800;
+
+    // 淡出跳转逻辑控制
+    let isTransitioning = false;   // 防止多次触发跳转
+
+    // ========== 全局点击跳转（删除了按钮，监听整个body或容器） ==========
+    function handleAnyClickToNavigate(e) {
+        // 如果已经在过渡中，或者页面已经淡出消失，不再触发跳转
+        if (isTransitioning) return;
+        
+        // 阻止事件冒泡可能产生的重复 (但一般一个监听即可)
+        e.stopPropagation?.();
+        
+        // 开始跳转流程：淡出 + 延时跳转
+        isTransitioning = true;
+        
+        // 添加淡出类到页面容器
+        pageContainer.classList.add('fade-out');
+        
+        // 可选：隐藏提示文字，提升淡出视觉
+        if (clickHintEl) clickHintEl.style.opacity = '0';
+        
+        // 延迟跳转，使淡出动画完整呈现 (0.8s与CSS过渡时长匹配)
+        setTimeout(() => {
+            // 跳转到目标页面
+            window.location.href = "2问.html";
+        }, 800);
+    }
+    
+    // 绑定点击事件（整个页面容器或者body）
+    function bindGlobalClickToNavigate() {
+        // 使用页面容器作为点击区域，保证canvas区域也能触发
+        // 为了防止点击canvas时冒泡问题，直接监听pageContainer即可
+        pageContainer.addEventListener('click', handleAnyClickToNavigate);
+        // 备用监听body以确保万无一失（但pageContainer覆盖全屏）
+        document.body.addEventListener('click', handleAnyClickToNavigate);
+    }
+
+    // ========== 缩放与坐标更新 ==========
+    function updateScaling() {
+        scaleX = windowWidth / baseWidth;
+        scaleY = windowHeight / baseHeight;
+
+        // 更新中心点初始位置（动态）
+        centerDot.currentX = centerDot.X * scaleX;
+        centerDot.currentY = centerDot.y * scaleY;
+        
+        if (!isMoving) {
+            currentDotX = centerDot.currentX;
+            currentDotY = centerDot.currentY;
+        }
+        
+        // 更新外部线的起点
+        textConfig.outsideLineStartX = 50 * scaleX;
+        textConfig.outsideLineStartY = 850 * scaleY;
+        
+        // 牵引线固定点
+        tractionLine.fixedX = 50 * scaleX;
+        tractionLine.fixedY = 850 * scaleY;
+        
+        // 背景渐变终点
+        textConfig.gradientEndY = windowHeight;
+    }
+
+    // 字符分割
+    function splitTextToChars(input) {
+        let result = [];
+        for (let c of input) {
+            result.push(c);
+        }
+        return result;
+    }
+
+    // 构建环绕字符
+    function buildRingCharacters() {
+        ringCharacters = [];
+        if (chars.length === 0) chars = ['·'];
+        
+        for (let layer = 0; layer < textConfig.maxLayers; layer++) {
+            let baseR = centerDot.radius + 15 + layer * textConfig.layerSpacing;
+            
+            let arcSpacing;
+            if (layer === 0) {
+                arcSpacing = radians(textConfig.innerLetterSpacing);
+            } else {
+                arcSpacing = radians(textConfig.outerLetterSpacing);
+            }
+            
+            let charCount = floor(TWO_PI / arcSpacing);
+            charCount = constrain(charCount, 6, 60);
+            
+            let arcs = [];
+            let totalArc = 0;
+            for (let i = 0; i < charCount; i++) {
+                let randomFactor = random(0.8, 1.2);
+                let arc = arcSpacing * randomFactor;
+                arcs.push(arc);
+                totalArc += arc;
+            }
+            
+            let scaleFactor = TWO_PI / totalArc;
+            let accumulatedAngle = 0;
+            let layerOffset = radians(layer * 3);
+            
+            for (let i = 0; i < charCount; i++) {
+                let ch = chars[i % chars.length];
+                let angle = accumulatedAngle + layerOffset;
+                
+                let baseX = currentDotX + baseR * cos(angle);
+                let baseY = currentDotY + baseR * sin(angle);
+                
+                let floatPhaseX = random(TWO_PI);
+                let floatPhaseY = random(TWO_PI);
+                let floatSpeed = random(textConfig.charFloatSpeed[0], textConfig.charFloatSpeed[1]);
+                
+                let vx = random(textConfig.initialVelocityX[0], textConfig.initialVelocityX[1]);
+                let vy = random(textConfig.initialVelocityY[0], textConfig.initialVelocityY[1]);
+                
+                ringCharacters.push({
+                    ch: ch,
+                    layer: layer,
+                    baseAngle: angle,
+                    baseRadius: baseR,
+                    baseX: baseX,
+                    baseY: baseY,
+                    vx: vx,
+                    vy: vy,
+                    floatPhaseX: floatPhaseX,
+                    floatPhaseY: floatPhaseY,
+                    floatSpeed: floatSpeed,
+                    x: baseX,
+                    y: baseY,
+                    lineEndX: baseX,
+                    lineEndY: baseY,
+                    lineLength: random(10, textConfig.maxLineLength),
+                    isFlying: false,
+                    flyStartX: baseX,
+                    flyStartY: baseY,
+                    flyTime: 0
+                });
+                
+                let scaledArc = arcs[i] * scaleFactor;
+                accumulatedAngle += scaledArc;
+            }
+        }
+    }
+
+    // 中心圆点移动逻辑
+    function updateDotPosition() {
+        if (!isMoving && frameCount - startFrame >= textConfig.flyingStartDelay) {
+            if ((frameCount - startFrame) % textConfig.centerDotMoveInterval === 0) {
+                startNewMove();
+            }
+        }
+        
+        if (isMoving) {
+            let moveProgress = (frameCount - moveStartFrame) / textConfig.centerDotMoveDuration;
+            moveProgress = constrain(moveProgress, 0, 1);
+            let eased = 1 - (1 - moveProgress) * (1 - moveProgress);
+            
+            currentDotX = lerp(moveOriginalX, moveTargetX, eased * textConfig.centerDotMoveSpeed);
+            currentDotY = lerp(moveOriginalY, moveTargetY, eased * textConfig.centerDotMoveSpeed);
+            
+            if (moveProgress >= 1) {
+                isMoving = false;
+                centerDot.currentX = currentDotX;
+                centerDot.currentY = currentDotY;
+            }
+        }
+    }
+
+    function startNewMove() {
+        moveStartFrame = frameCount;
+        moveOriginalX = currentDotX;
+        moveOriginalY = currentDotY;
+        
+        let offsetX = random(textConfig.centerDotXRange[0], textConfig.centerDotXRange[1]) * scaleX;
+        let offsetY = random(textConfig.centerDotYRange[0], textConfig.centerDotYRange[1]) * scaleY;
+        
+        moveTargetX = centerDot.X * scaleX + offsetX;
+        moveTargetY = centerDot.y * scaleY + offsetY;
+        
+        isMoving = true;
+    }
+
+    // 飞散触发
+    function handleFlyingTrigger() {
+        if (frameCount - startFrame < textConfig.flyingStartDelay) return;
+        
+        if (frameCount - lastFlyingFrame >= textConfig.flyingTriggerInterval) {
+            let count = floor(random(textConfig.flyingCountMin, textConfig.flyingCountMax + 1));
+            let availableChars = ringCharacters.filter(char => !char.isFlying);
+            
+            for (let i = 0; i < min(count, availableChars.length); i++) {
+                let randomIndex = floor(random(availableChars.length));
+                let char = availableChars[randomIndex];
+                char.isFlying = true;
+                char.flyStartX = char.x;
+                char.flyStartY = char.y;
+                char.flyTime = 0;
+            }
+            
+            transferFlyingChars();
+            lastFlyingFrame = frameCount;
+        }
+    }
+
+    function transferFlyingChars() {
+        let i = ringCharacters.length;
+        while (i--) {
+            if (ringCharacters[i].isFlying) {
+                characters.push(ringCharacters[i]);
+                ringCharacters.splice(i, 1);
+            }
+        }
+    }
+
+    function updateRingCharPositions() {
+        for (let char of ringCharacters) {
+            char.baseX = currentDotX + char.baseRadius * cos(char.baseAngle);
+            char.baseY = currentDotY + char.baseRadius * sin(char.baseAngle);
+            
+            let time = frameCount * char.floatSpeed;
+            let offsetX = sin(time + char.floatPhaseX) * textConfig.charFloatRange;
+            let offsetY = cos(time + char.floatPhaseY) * textConfig.charFloatRange;
+            
+            char.x = char.baseX + offsetX;
+            char.y = char.baseY + offsetY;
+            char.lineEndX = char.x;
+            char.lineEndY = char.y;
+        }
+    }
+
+    function updateFlyingChars() {
+        for (let char of characters) {
+            char.flyTime += 1;
+            char.x = char.flyStartX + char.vx * char.flyTime;
+            char.y = char.flyStartY + char.vy * char.flyTime;
+            
+            let speed = sqrt(char.vx * char.vx + char.vy * char.vy);
+            if (speed > 0.01) {
+                let dirX = char.vx / speed;
+                let dirY = char.vy / speed;
+                char.lineEndX = char.x - dirX * char.lineLength;
+                char.lineEndY = char.y - dirY * char.lineLength;
+            } else {
+                char.lineEndX = char.x;
+                char.lineEndY = char.y;
+            }
+        }
+    }
+
+    function drawAllLines() {
+        push();
+        strokeWeight(textConfig.lineWeight);
+        stroke(textConfig.lineColor);
+        for (let char of ringCharacters) {
+            line(char.x, char.y, char.lineEndX, char.lineEndY);
+        }
+        for (let char of characters) {
+            line(char.x, char.y, char.lineEndX, char.lineEndY);
+        }
+        pop();
+    }
+
+    function drawAllText() {
+        push();
+        textSize(textConfig.fontSize);
+        noStroke();
+        drawingContext.shadowBlur = 8;
+        drawingContext.shadowColor = color(0, 30, 50, 150);
+        
+        fill(textConfig.fillColor);
+        for (let char of ringCharacters) {
+            text(char.ch, char.x, char.y);
+        }
+        
+        for (let char of characters) {
+            let dx = char.x - char.flyStartX;
+            let dy = char.y - char.flyStartY;
+            let distMoved = sqrt(dx*dx + dy*dy);
+            let alphaFactor = map(distMoved, 0, 300, 1.0, 0.2);
+            alphaFactor = constrain(alphaFactor, 0.2, 1.0);
+            let c = color(textConfig.fillColor);
+            fill(red(c), green(c), blue(c), alphaFactor * 255);
+            text(char.ch, char.x, char.y);
+        }
+        drawingContext.shadowBlur = 0;
+        pop();
+    }
+
+    function drawOutsideLine() {
+        push();
+        strokeWeight(textConfig.outsideLineWeight);
+        stroke(textConfig.outsideLineColor);
+        let endX = 0;
+        let endY = textConfig.outsideLineStartY;
+        line(textConfig.outsideLineStartX, textConfig.outsideLineStartY, endX, endY);
+        pop();
+    }
+
+    function drawTractionLine() {
+        push();
+        strokeWeight(tractionLine.weight);
+        stroke(tractionLine.color);
+        line(tractionLine.fixedX, tractionLine.fixedY, currentDotX, currentDotY);
+        pop();
+    }
+
+    function drawCenterDot() {
+        push();
+        noStroke();
+        drawingContext.shadowBlur = 20;
+        drawingContext.shadowColor = color(255, 255, 255, 200);
+        fill(centerDot.color);
+        ellipse(currentDotX, currentDotY, centerDot.radius * 2, centerDot.radius * 2);
+        drawingContext.shadowBlur = 30;
+        fill(255, 255, 255, 200);
+        ellipse(currentDotX, currentDotY, centerDot.radius * 1.2, centerDot.radius * 1.2);
+        drawingContext.shadowBlur = 0;
+        pop();
+    }
+
+    function drawGradientBackground() {
+        push();
+        noFill();
+        for (let y = 0; y < height; y++) {
+            let inter = map(y, 0, textConfig.gradientEndY, 0, 1);
+            inter = constrain(inter, 0, 1);
+            let c1 = color(textConfig.bgGradientStart);
+            let c2 = color(textConfig.bgGradientEnd);
+            let c = lerpColor(c1, c2, inter);
+            stroke(c);
+            line(0, y, width, y);
+        }
+        pop();
+    }
+
+    // 可选: 移除之前的按钮逻辑，我们不再需要等待飞散后显示按钮，但保留飞散完成的视觉愉悦，无功能影响。
+    // 删除原按钮有关逻辑，由于按钮已从dom中移除，无需额外判断。
+    
+    // 重置功能（按 R 键重置动画，保留交互）
+    function resetAnimation() {
+        // 重置动画前，如果正处于淡出过渡，不允许重置以免状态混乱
+        if (isTransitioning) return;
+        
+        ringCharacters = [];
+        characters = [];
+        buildRingCharacters();
+        
+        currentDotX = centerDot.X * scaleX;
+        currentDotY = centerDot.y * scaleY;
+        centerDot.currentX = currentDotX;
+        centerDot.currentY = currentDotY;
+        
+        startFrame = frameCount;
+        lastFlyingFrame = frameCount;
+        isMoving = false;
+        
+        // 淡出状态重置类，如果有残留移除
+        pageContainer.classList.remove('fade-out');
+        if (clickHintEl) clickHintEl.style.opacity = '0.7';
+        // 重置跳转标志（注意isTransitioning只有点击跳转时设置，重置时重置标志，避免卡死）
+        isTransitioning = false;
+        // 确保点击功能恢复
+    }
+
+    // ==================== p5 核心 ====================
+    function setup() {
+        let canvas = createCanvas(windowWidth, windowHeight);
+        canvas.parent('p5canvas');
+        pixelDensity(1);
+        smooth();
+
+        updateScaling();
+
+        chars = splitTextToChars(textStr);
+        buildRingCharacters();
+        
+        startFrame = frameCount;
+        lastFlyingFrame = frameCount;
+
+        textAlign(CENTER, CENTER);
+        textSize(textConfig.fontSize);
+        textFont('Microsoft YaHei, "苹方-简", "PingFang SC", "宋体", sans-serif');
+        
+        // 绑定全局点击跳转（已删除按钮，完全基于点击）
+        bindGlobalClickToNavigate();
+        
+        // 提示文本渐隐效果（简单动画 可省略，不影响核心）
+        setTimeout(() => {
+            if (clickHintEl && !isTransitioning) {
+                clickHintEl.style.transition = 'opacity 1s ease';
+                clickHintEl.style.opacity = '0.4';
+            }
+        }, 3000);
+    }
+
+    function draw() {
+        drawGradientBackground();
+        
+        updateDotPosition();
+        handleFlyingTrigger();
+        updateRingCharPositions();
+        updateFlyingChars();
+        drawOutsideLine();
+        drawTractionLine();
+        drawCenterDot();
+        drawAllLines();
+        drawAllText();
+
+        // 简单装饰：当所有字符都飞散后（只剩下飞散的字符且无环绕字符），可以更改提示文字（可选），但不会影响点击跳转。
+        if (!allFlewAway && ringCharacters.length === 0 && characters.length > 0) {
+            allFlewAway = true;
+            if (clickHintEl) {
+                clickHintEl.innerHTML = '✨ 星尘散尽 · 轻触继续 ✨';
+                clickHintEl.style.opacity = '0.9';
+                setTimeout(() => {
+                    if (clickHintEl && !isTransitioning) clickHintEl.style.opacity = '0.5';
+                }, 1500);
+            }
+        }
+    }
+
+    function keyPressed() {
+        if (key === 'r' || key === 'R') {
+            resetAnimation();
+        }
+    }
+
+    function windowResized() {
+        resizeCanvas(windowWidth, windowHeight);
+        updateScaling();
+        // 重置动画数据以适应新尺寸，避免位置错乱
+        resetAnimation();
+    }
+
+    // 挂载到全局
+    window.setup = setup;
+    window.draw = draw;
+    window.keyPressed = keyPressed;
+    window.windowResized = windowResized;
+    
+    // 保证重置时flag正确
+    // 额外移除任何遗留的按钮相关引用 (已确保没有nextButton)
+    
+    // 手动确保初始isTransitioning = false
+    isTransitioning = false;
+    allFlewAway = false;
+    
+    // 可附加样式确保cursor: pointer整个页面
+    document.body.style.cursor = 'pointer';
+</script>
+</body>
+</html>

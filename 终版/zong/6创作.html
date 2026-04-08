@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>风铃垂线 · 微风琴韵 | 纯净小手光标</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC', sans-serif;
+            background: #d9e9fa;
+            transition: background-color 0.3s ease;
+            cursor: default;
+        }
+
+        /* 所有小文字标识、摄像头窗口及相关状态卡片全部隐藏 */
+        .back-button,
+        .next-button,
+        .audio-status,
+        .camera-card,
+        .gesture-status,
+        .swipe-counter,
+        .mood-status,
+        .mirror-note,
+        .click-hint,
+        .hint {
+            display: none !important;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: inherit;
+        }
+
+        /* 完全隐藏任何可能出现的媒体元素残留 */
+        video, #handCanvas, .camera-card video, .camera-card canvas {
+            display: none !important;
+        }
+    </style>
+    <!-- MediaPipe Hands 核心库 (手势识别静默运行) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+</head>
+<body>
+
+    <div id="p5canvas" style="width:100%; height:100%;"></div>
+
+    <script>
+        // ============================================================
+        // 【心情联动模块】从 "3记.html" 读取心情数值 (静默工作)
+        // 优先级: localStorage / sessionStorage 中的 'moodValue', 'compositionMood', 'scoreMood', '3jiMood' 等
+        // 心情数值范围 0~1，影响钢琴音域基准偏移与背景色调微调
+        // ============================================================
+        
+        let currentMoodValue = 0.65;
+        let moodLoadedFlag = false;
+        
+        function loadMoodFrom3JiFile() {
+            let loadedVal = null;
+            const possibleKeys = [
+                '3jiMood', '3jiMoodValue',
+                'compositionMood', 'scoreMoodValue', 
+                'moodValue', 'musicCreationMood', 
+                '谱曲心情', 'creationMoodValue',
+                'jiMood', 'rememberMood',
+                'currentMood', 'moodLevel'
+            ];
+            for (let key of possibleKeys) {
+                let raw = localStorage.getItem(key);
+                if (raw !== null) {
+                    let parsed = parseFloat(raw);
+                    if (!isNaN(parsed) && parsed >= 0 && parsed <= 1) {
+                        loadedVal = parsed;
+                        break;
+                    }
+                }
+            }
+            if (loadedVal === null) {
+                for (let key of possibleKeys) {
+                    let raw = sessionStorage.getItem(key);
+                    if (raw !== null) {
+                        let parsed = parseFloat(raw);
+                        if (!isNaN(parsed) && parsed >= 0 && parsed <= 1) {
+                            loadedVal = parsed;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (loadedVal === null) {
+                for (let i = 0; i < localStorage.length; i++) {
+                    let key = localStorage.key(i);
+                    if (key && (key.includes('mood') || key.includes('心情') || key.includes('Mood') || key.includes('3记'))) {
+                        let raw = localStorage.getItem(key);
+                        let parsed = parseFloat(raw);
+                        if (!isNaN(parsed) && parsed >= 0 && parsed <= 1) {
+                            loadedVal = parsed;
+                            break;
+                        } else if (!isNaN(parsed) && parsed > 1 && parsed <= 100) {
+                            loadedVal = parsed / 100;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (loadedVal !== null) {
+                currentMoodValue = Math.min(1.0, Math.max(0.0, loadedVal));
+                moodLoadedFlag = true;
+                return true;
+            } else {
+                currentMoodValue = 0.65;
+                return false;
+            }
+        }
+        
+        function updateBackgroundByMood() {
+            const bodyEl = document.body;
+            let r = 200 + Math.floor(35 * currentMoodValue);
+            let g = 220 + Math.floor(30 * currentMoodValue);
+            let b = 245 + Math.floor(10 * (1 - currentMoodValue));
+            r = Math.min(245, r);
+            g = Math.min(250, g);
+            b = Math.min(255, b);
+            const newBg = `rgb(${r}, ${g}, ${b})`;
+            bodyEl.style.backgroundColor = newBg;
+            bodyEl.style.background = `radial-gradient(circle at 30% 20%, rgba(${r-15}, ${g-10}, 250, 0.6), ${newBg})`;
+            if (typeof CONFIG !== 'undefined') {
+                CONFIG.bgColor = newBg;
+            }
+        }
+        
+        function getMoodPitchOffset() {
+            return (currentMoodValue - 0.5) * 0.3;
+        }
+        
+        // ============================================================
+        // 钢琴音调生成器
+        // ============================================================
+        let pianoAudioCtx = null;
+        let pianoEnabled = true;
+        
+        function initPianoAudio() {
+            if (pianoAudioCtx) return pianoAudioCtx;
+            try {
+                pianoAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                return pianoAudioCtx;
+            } catch(e) {
+                console.warn("Web Audio API 不支持", e);
+                pianoEnabled = false;
+                return null;
+            }
+        }
+        
+        function playPianoTone(frequency, duration = 1.2, volume = 0.35) {
+            if (!pianoEnabled) return;
+            let ctx = pianoAudioCtx;
+            if (!ctx) {
+                ctx = initPianoAudio();
+                if (!ctx) return;
+            }
+            if (ctx.state === 'suspended') ctx.resume();
+            const now = ctx.currentTime;
+            const osc1 = ctx.createOscillator();
+            osc1.type = 'sine';
+            osc1.frequency.value = frequency;
+            const osc2 = ctx.createOscillator();
+            osc2.type = 'triangle';
+            osc2.frequency.value = frequency;
+            const osc3 = ctx.createOscillator();
+            osc3.type = 'sine';
+            osc3.frequency.value = frequency * 2.02;
+            osc3.detune.value = -2;
+            const masterGain = ctx.createGain();
+            masterGain.gain.value = 0;
+            masterGain.gain.setValueAtTime(volume * 0.7, now);
+            masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+            const gain1 = ctx.createGain();
+            const gain2 = ctx.createGain();
+            const gain3 = ctx.createGain();
+            gain1.gain.value = volume * 0.55;
+            gain2.gain.value = volume * 0.3;
+            gain3.gain.value = volume * 0.2;
+            gain1.gain.setValueAtTime(0, now);
+            gain1.gain.linearRampToValueAtTime(volume * 0.55, now + 0.008);
+            gain2.gain.setValueAtTime(0, now);
+            gain2.gain.linearRampToValueAtTime(volume * 0.3, now + 0.01);
+            gain3.gain.setValueAtTime(0, now);
+            gain3.gain.linearRampToValueAtTime(volume * 0.2, now + 0.012);
+            gain1.gain.exponentialRampToValueAtTime(volume * 0.15, now + 0.25);
+            gain2.gain.exponentialRampToValueAtTime(volume * 0.08, now + 0.2);
+            gain3.gain.exponentialRampToValueAtTime(volume * 0.04, now + 0.18);
+            osc1.connect(gain1);
+            osc2.connect(gain2);
+            osc3.connect(gain3);
+            gain1.connect(masterGain);
+            gain2.connect(masterGain);
+            gain3.connect(masterGain);
+            masterGain.connect(ctx.destination);
+            osc1.start();
+            osc2.start();
+            osc3.start();
+            osc1.stop(now + duration);
+            osc2.stop(now + duration);
+            osc3.stop(now + duration);
+            try {
+                const noiseNode = ctx.createBufferSource();
+                const bufferSize = ctx.sampleRate * 0.05;
+                const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.08;
+                noiseNode.buffer = buffer;
+                const noiseGain = ctx.createGain();
+                noiseGain.gain.setValueAtTime(0.12, now);
+                noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                noiseNode.connect(noiseGain);
+                noiseGain.connect(masterGain);
+                noiseNode.start();
+                noiseNode.stop(now + 0.08);
+            } catch(e) {}
+        }
+        
+        function mapLengthToFrequencyWithMood(lengthFactor) {
+            let minFreq = 130.81;
+            let maxFreq = 1046.50;
+            let moodShift = getMoodPitchOffset();
+            let adjustedMaxFreq = maxFreq * (1 + moodShift * 0.35);
+            adjustedMaxFreq = Math.min(1300, Math.max(850, adjustedMaxFreq));
+            let adjustedMinFreq = minFreq * (1 - moodShift * 0.1);
+            adjustedMinFreq = Math.max(110, adjustedMinFreq);
+            let freq = adjustedMaxFreq - lengthFactor * (adjustedMaxFreq - adjustedMinFreq);
+            freq = Math.min(adjustedMaxFreq, Math.max(adjustedMinFreq, freq));
+            return freq;
+        }
+        
+        // ========== 风铃物理配置 ==========
+        const CONFIG = {
+            bgColor: '#d9e9fa',
+            lineColor: '#3b6e9e',
+            fontColor: '#1f3a57',
+            lineWeight: 0.7,
+            baseLength: 330,
+            lineSpacing: 30,
+            marginLeft: 300,
+            marginRight: 300,
+            fontSize: 20,
+            letterString: "justbeyourself",
+            leftHeightFactor: 1.35,
+            rightHeightFactor: 0.65,
+            patternType: 'wave',
+            patternAmplitude: 0.15,
+            patternPeriod: 6,
+            waveEnabled: true,
+            stiffness: 0.022,      // 恢复力系数 (越小越柔软)
+            damping: 0.4,        // 阻尼系数 (越接近1摆动越持久)
+            gravity: 0.8,         // 重力影响系数
+            mouseForce: 0.42,      // 交互外力强度
+            mouseRadius: 120,
+            maxAngle: 0.72,        // 最大摆动弧度
+            repulsionForce: 0.28,
+            minDistance: 15,
+            soundEnabled: true,
+            soundVolume: 0.55,
+            minDuration: 0.9,
+            maxDuration: 1.5,
+            triggerRadius: 130,
+            cooldownTime: 0.35,
+            // ========== 微风轻拂参数 (让琴弦在静止时自然摇曳) ==========
+            breezeEnabled: true,          // 微风总开关
+            breezeStrength: 0.008,        // 微风强度 (持续轻柔推动)
+            breezeNoiseScale: 0.35,       // 噪声尺度，让每根弦微风变化更自然
+            breezePeriodicStrength: 0.006, // 周期性的微风振幅
+            breezePeriodicSpeed: 0.8,     // 周期微风变化速度 (弧度/秒)
+        };
+        
+        let letters = [];
+        let winWidth, winHeight;
+        let mouse = { x: -1000, y: -1000, prevX: -1000, prevY: -1000 };
+        let lastTriggerTime = [];
+        let totalSwipeCount = 0;
+        let timeAcc = 0;  // 用于微风周期变化
+        
+        // ========== 自定义光标：纯净小手(仅🖐️,无圆环) ==========
+        let isHandDetected = false;
+        let handCursorTimeout = null;
+        
+        function refreshHandCursor() {
+            isHandDetected = true;
+            if (handCursorTimeout) clearTimeout(handCursorTimeout);
+            handCursorTimeout = setTimeout(() => {
+                isHandDetected = false;
+            }, 200);
+        }
+        
+        function activateHandCursor() {
+            refreshHandCursor();
+        }
+        
+        function getLengthFactorFromYBase(yBase, minYBase, maxYBase) {
+            let factor = (yBase - minYBase) / (maxYBase - minYBase);
+            return Math.min(1.0, Math.max(0.0, factor));
+        }
+        
+        function getDurationForLengthFactor(lengthFactor) {
+            return CONFIG.minDuration + lengthFactor * (CONFIG.maxDuration - CONFIG.minDuration);
+        }
+        
+        function triggerPianoByLineWithMood(index, swipeSpeed = 1.0) {
+            if (!CONFIG.soundEnabled || !pianoEnabled) return;
+            let ctx = pianoAudioCtx;
+            if (!ctx) { ctx = initPianoAudio(); if (!ctx) return; }
+            if (ctx.state !== 'running') ctx.resume();
+            let now = performance.now() / 1000;
+            if (now - lastTriggerTime[index] < CONFIG.cooldownTime) return;
+            let l = letters[index];
+            let allYBases = letters.map(letter => letter.yBase);
+            let minYBase = Math.min(...allYBases);
+            let maxYBase = Math.max(...allYBases);
+            if (maxYBase === minYBase) minYBase = maxYBase - 1;
+            let lengthFactor = getLengthFactorFromYBase(l.yBase, minYBase, maxYBase);
+            let frequency = mapLengthToFrequencyWithMood(lengthFactor);
+            let volume = CONFIG.soundVolume * (0.6 + Math.min(0.8, swipeSpeed * 0.5));
+            let duration = getDurationForLengthFactor(lengthFactor);
+            let pitchVariation = 1.0 + (Math.random() - 0.5) * 0.02;
+            let finalFreq = frequency * pitchVariation;
+            playPianoTone(finalFreq, duration, volume);
+            lastTriggerTime[index] = now;
+            totalSwipeCount++;
+            activateHandCursor();
+        }
+        
+        function generateHeightFactors(count) {
+            if (count === 0) return [];
+            let factors = new Array(count);
+            for (let i = 0; i < count; i++) {
+                let t = i / (count - 1);
+                let trendFactor = CONFIG.leftHeightFactor + t * (CONFIG.rightHeightFactor - CONFIG.leftHeightFactor);
+                let patternOffset = 0;
+                if (CONFIG.patternType === 'wave') {
+                    let angle = (i / CONFIG.patternPeriod) * Math.PI * 2;
+                    patternOffset = CONFIG.patternAmplitude * Math.sin(angle);
+                }
+                factors[i] = trendFactor + patternOffset;
+            }
+            return factors;
+        }
+        
+        function rebuildLetters() {
+            letters = [];
+            if (!winWidth || !winHeight) return;
+            let chars = CONFIG.letterString.split('');
+            if (chars.length === 0) chars = ['🎵'];
+            const availableWidth = winWidth - CONFIG.marginLeft - CONFIG.marginRight;
+            if (availableWidth <= 0) return;
+            let count = Math.floor(availableWidth / CONFIG.lineSpacing);
+            count = Math.max(8, Math.min(32, count));
+            let factors = generateHeightFactors(count);
+            for (let i = 0; i < count; i++) {
+                let x = CONFIG.marginLeft + i * CONFIG.lineSpacing;
+                let ch = chars[i % chars.length];
+                let factor = factors[i];
+                let yBase = CONFIG.baseLength * factor;
+                letters.push({
+                    ch: ch, baseX: x, x: x, yBase: yBase,
+                    angle: 0, angularVelocity: 0, angularAcceleration: 0,
+                    heightFactor: factor, index: i,
+                    // 每个弦独立的微风噪声种子，让摆动更自然
+                    breezeSeed: i * 0.4
+                });
+            }
+            lastTriggerTime = new Array(letters.length).fill(0);
+        }
+        
+        // 核心物理更新：加入持续微风驱动力，让琴弦在没有外部交互时保持柔美波动
+        function updatePhysics() {
+            if (!letters.length) return;
+            // 更新全局时间变量用于周期性微风
+            timeAcc += 1 / 60;  // 假设约60fps，每帧增加; 实际draw帧率略有浮动，但效果依然自然
+            
+            let mouseSpeed = Math.hypot(mouse.x - mouse.prevX, mouse.y - mouse.prevY);
+            mouse.prevX = mouse.x; mouse.prevY = mouse.y;
+            
+            // 为每根弦计算微风驱动力
+            for (let i = 0; i < letters.length; i++) {
+                let l = letters[i];
+                
+                // 基础恢复力 + 重力
+                let restoring = -CONFIG.stiffness * l.angle;
+                let gravityForce = -CONFIG.gravity * Math.sin(l.angle) * 0.1;
+                
+                // 鼠标/手势交互力 (如果有)
+                let mouseForceTerm = 0;
+                if (mouse.x > 0 && mouse.y > 0) {
+                    let dx = mouse.x - l.x, dy = mouse.y - l.yBase;
+                    let distM = Math.hypot(dx, dy);
+                    if (distM < CONFIG.mouseRadius) {
+                        let influence = (1 - distM / CONFIG.mouseRadius) * CONFIG.mouseForce;
+                        influence *= (1 + Math.min(0.8, mouseSpeed * 0.3));
+                        let targetAngle = Math.atan2(dx, l.yBase);
+                        let angleDiff = targetAngle - l.angle;
+                        while(angleDiff > Math.PI) angleDiff -= 2*Math.PI;
+                        while(angleDiff < -Math.PI) angleDiff += 2*Math.PI;
+                        mouseForceTerm = angleDiff * influence * 0.55;
+                    }
+                }
+                
+                // ========== 微风模块 ==========
+                let breezeForce = 0;
+                if (CONFIG.breezeEnabled) {
+                    // 1. 基于每个弦独立的噪声微风 (让每根弦摇曳风格不同)
+                    let noiseVal = noise(l.breezeSeed + timeAcc * CONFIG.breezeNoiseScale);
+                    // noise范围 0~1 映射到 -1..1 并乘强度
+                    let randomBreeze = (noiseVal - 0.5) * 2 * CONFIG.breezeStrength;
+                    
+                    // 2. 周期性微风 (全局轻柔扫动感)
+                    let periodic = Math.sin(timeAcc * CONFIG.breezePeriodicSpeed) * CONFIG.breezePeriodicStrength;
+                    // 根据弦的位置偏移相位，避免整体一致 (更自然)
+                    let phaseOffset = (l.index / letters.length) * Math.PI * 2;
+                    let periodicShifted = Math.sin(timeAcc * CONFIG.breezePeriodicSpeed + phaseOffset) * (CONFIG.breezePeriodicStrength * 0.7);
+                    
+                    // 综合微风: 总力度不超过0.025，避免喧宾夺主但足够优雅
+                    breezeForce = randomBreeze + periodic + periodicShifted;
+                    // 限制最大微风幅度，保持美观
+                    breezeForce = Math.min(0.018, Math.max(-0.018, breezeForce));
+                    
+                    // 重要: 微风作用于角加速度上，相当于持续扰动，但不会破坏物理稳定性
+                    // 并且当琴弦角度较大时微风相对减弱，让大幅摆动主要来自交互
+                    let angleFactor = Math.max(0.2, 1.0 - Math.abs(l.angle) / CONFIG.maxAngle);
+                    breezeForce *= angleFactor;
+                }
+                
+                // 合成总加速度
+                l.angularAcceleration = restoring + gravityForce + mouseForceTerm + breezeForce;
+            }
+            
+            // 弦间斥力相互作用 (保持优雅分离)
+            for (let i = 0; i < letters.length; i++) {
+                for (let j = i+1; j < letters.length; j++) {
+                    let l1 = letters[i], l2 = letters[j];
+                    let dx = l1.x - l2.x;
+                    let distance = Math.abs(dx);
+                    if (distance < CONFIG.minDistance && distance > 0) {
+                        let force = CONFIG.repulsionForce * (1 - distance / CONFIG.minDistance);
+                        if (dx > 0) { l1.angularAcceleration += force * 0.01; l2.angularAcceleration -= force * 0.01; }
+                        else { l1.angularAcceleration -= force * 0.01; l2.angularAcceleration += force * 0.01; }
+                    }
+                }
+            }
+            
+            // 欧拉积分更新角速度与角度
+            for (let i = 0; i < letters.length; i++) {
+                let l = letters[i];
+                l.angularVelocity = l.angularVelocity * CONFIG.damping + l.angularAcceleration;
+                // 速度限幅，避免疯狂甩动
+                l.angularVelocity = Math.min(0.32, Math.max(-0.32, l.angularVelocity));
+                l.angle += l.angularVelocity;
+                l.angle = Math.min(CONFIG.maxAngle, Math.max(-CONFIG.maxAngle, l.angle));
+                // 更新x坐标 (基于摆长)
+                l.x = l.baseX + Math.sin(l.angle) * l.yBase;
+            }
+        }
+        
+        function applySwipeForce(index, swipeSpeed, handX, handY) {
+            if (index < 0 || index >= letters.length) return false;
+            let l = letters[index];
+            let dx = handX - l.x, dy = handY - l.yBase;
+            let dist = Math.hypot(dx, dy);
+            if (dist > CONFIG.mouseRadius * 1.1) return false;
+            let forceMagnitude = Math.min(0.5, swipeSpeed * 1.3) * CONFIG.mouseForce;
+            let targetAngle = Math.atan2(dx, l.yBase);
+            let angleDiff = targetAngle - l.angle;
+            while (angleDiff > Math.PI) angleDiff -= 2*Math.PI;
+            while (angleDiff < -Math.PI) angleDiff += 2*Math.PI;
+            let impulse = angleDiff * forceMagnitude * 0.28;
+            l.angularVelocity += impulse;
+            l.angularVelocity = Math.min(0.32, Math.max(-0.32, l.angularVelocity));
+            triggerPianoByLineWithMood(index, swipeSpeed);
+            return true;
+        }
+        
+        // ========== MediaPipe 手势 (静默, 光标跟随) ==========
+        let hands = null, videoElement, handCanvas, handCtx, palmHistory = { x: null, y: null, timestamp: 0 }, lastSwipeFrame = 0, frameCounter = 0;
+        
+        function getPalmCenterMirrored(landmarks) {
+            if (!landmarks || landmarks.length < 21) return null;
+            let wrist = landmarks[0], middleBase = landmarks[12];
+            return { x: 1 - (wrist.x + middleBase.x)/2, y: (wrist.y + middleBase.y)/2 };
+        }
+        
+        function detectSwipeAndTrigger(handXNorm, handYNorm, velocity, timestamp) {
+            if (!letters.length) return;
+            if (velocity < 0.028) return;
+            if (timestamp - lastSwipeFrame < 6) return;
+            lastSwipeFrame = timestamp;
+            let screenX = handXNorm * window.innerWidth, screenY = handYNorm * window.innerHeight;
+            let closestIndex = -1, minDist = Infinity;
+            for (let i = 0; i < letters.length; i++) {
+                let l = letters[i];
+                let dist = Math.hypot(screenX - l.x, screenY - l.yBase);
+                if (dist < minDist && dist < CONFIG.mouseRadius * 1.2) { minDist = dist; closestIndex = i; }
+            }
+            if (closestIndex === -1) return;
+            let speedFactor = Math.min(1.6, 0.5 + (velocity - 0.028) * 12);
+            applySwipeForce(closestIndex, speedFactor, screenX, screenY);
+        }
+        
+        function onHandResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                let palm = getPalmCenterMirrored(landmarks);
+                if (palm) {
+                    let now = performance.now();
+                    if (palmHistory.x !== null && palmHistory.timestamp) {
+                        let dt = Math.max(0.016, (now - palmHistory.timestamp) / 1000);
+                        let velocity = Math.hypot(palm.x - palmHistory.x, palm.y - palmHistory.y) / dt;
+                        velocity = Math.min(0.12, velocity);
+                        if (velocity > 0.022) detectSwipeAndTrigger(palm.x, palm.y, velocity, frameCounter);
+                    }
+                    palmHistory.x = palm.x; palmHistory.y = palm.y; palmHistory.timestamp = now;
+                    mouse.prevX = mouse.x; mouse.prevY = mouse.y;
+                    mouse.x = palm.x * window.innerWidth; mouse.y = palm.y * window.innerHeight;
+                    refreshHandCursor();
+                } else {
+                    palmHistory.x = null;
+                }
+            } else { 
+                palmHistory.x = null; 
+            }
+        }
+        
+        async function initMediaPipe() {
+            videoElement = document.createElement('video');
+            videoElement.setAttribute('autoplay', '');
+            videoElement.setAttribute('muted', '');
+            videoElement.setAttribute('playsinline', '');
+            videoElement.style.position = 'fixed';
+            videoElement.style.top = '-1000px';
+            videoElement.style.left = '-1000px';
+            videoElement.style.width = '1px';
+            videoElement.style.height = '1px';
+            videoElement.style.opacity = '0';
+            videoElement.style.pointerEvents = 'none';
+            document.body.appendChild(videoElement);
+            
+            handCanvas = document.createElement('canvas');
+            handCanvas.style.display = 'none';
+            document.body.appendChild(handCanvas);
+            handCtx = handCanvas.getContext('2d');
+            
+            hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+            hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+            hands.onResults(onHandResults);
+            
+            videoElement.addEventListener('loadeddata', () => { 
+                if (handCanvas) {
+                    handCanvas.width = videoElement.videoWidth || 320; 
+                    handCanvas.height = videoElement.videoHeight || 240;
+                }
+            });
+            const cameraObj = new Camera(videoElement, { 
+                onFrame: async () => { 
+                    if (hands && videoElement && videoElement.readyState >= 2) {
+                        await hands.send({ image: videoElement }); 
+                    }
+                }, 
+                width: 640, 
+                height: 480 
+            });
+            cameraObj.start();
+        }
+        
+        function navigateTo3JiPage() {
+            window.location.href = '7谱曲.html';
+        }
+        
+        // p5 绘制 (仅绘制🖐️小手，无任何圆环背景)
+        function setup() {
+            let canvas = createCanvas(windowWidth, windowHeight);
+            canvas.parent('p5canvas');
+            canvas.mousePressed((event) => {
+                navigateTo3JiPage();
+            });
+            winWidth = windowWidth; winHeight = windowHeight;
+            rebuildLetters();
+            textAlign(CENTER, CENTER);
+            textFont('Microsoft YaHei, "PingFang SC", sans-serif');
+            initPianoAudio();
+            initMediaPipe();
+            loadMoodFrom3JiFile();
+            updateBackgroundByMood();
+            document.body.addEventListener('click', () => { 
+                if (pianoAudioCtx && pianoAudioCtx.state === 'suspended') pianoAudioCtx.resume();
+            }, { once: true });
+            // 初始化微风噪声种子 (使用p5 noise，保证平滑)
+            noiseSeed(1224);
+        }
+        
+        function draw() {
+            if (winWidth !== windowWidth || winHeight !== windowHeight) {
+                winWidth = windowWidth; winHeight = windowHeight;
+                rebuildLetters();
+                resizeCanvas(winWidth, winHeight);
+            }
+            updatePhysics();
+            background(CONFIG.bgColor);
+            push();
+            strokeWeight(CONFIG.lineWeight);
+            stroke(CONFIG.lineColor);
+            noFill();
+            for (let l of letters) line(l.baseX, 0, l.x, l.yBase);
+            textSize(CONFIG.fontSize);
+            noStroke();
+            drawingContext.shadowBlur = 10;
+            drawingContext.shadowColor = color(255, 255, 255, 200);
+            fill(CONFIG.fontColor);
+            for (let l of letters) text(l.ch, l.x, l.yBase + CONFIG.fontSize * 0.3);
+            drawingContext.shadowBlur = 0;
+            pop();
+            
+            // 纯净小手图案：仅当检测到手且在画布内时绘制🖐️，无任何圆环背景、无阴影
+            if (isHandDetected && mouse.x > 0 && mouse.x < width && mouse.y > 0 && mouse.y < height) {
+                push();
+                textSize(42);
+                textAlign(CENTER, CENTER);
+                fill(60, 60, 80);
+                text("🖐️", mouse.x, mouse.y);
+                pop();
+            }
+            
+            frameCounter++;
+        }
+        
+        function windowResized() { 
+            winWidth = windowWidth; winHeight = windowHeight; 
+            resizeCanvas(winWidth, winHeight); 
+            rebuildLetters(); 
+        }
+        
+        window.setup = setup;
+        window.draw = draw;
+        window.windowResized = windowResized;
+        window.rebuildLettersExternal = rebuildLetters;
+    </script>
+</body>
+</html>

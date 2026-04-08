@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>全屏视频播放器 - 点击跳转</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none; /* 避免点击时选中文本/视频控件文字，提升纯净点击体验 */
+            -webkit-tap-highlight-color: transparent; /* 移除移动端点击灰色背景 */
+        }
+
+        body {
+            background-color: #000;
+            overflow: hidden; /* 禁止滚动条，确保全屏无滚动干扰 */
+            font-family: system-ui, 'Segoe UI', 'Helvetica Neue', sans-serif;
+            height: 100vh;
+            width: 100vw;
+            position: relative;
+        }
+
+        /* 视频容器：绝对定位占满全屏，视频覆盖所有区域，无白边 */
+        .video-wrapper {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            z-index: 1;
+        }
+
+        /* 视频元素：保证完全填充且保持比例，通常 object-fit: cover 会填满屏幕并可能裁剪边缘，
+           但为了体验更好且不出现黑边，使用 cover 确保全屏覆盖。如果想完整显示不裁剪可用 contain，但会有黑边。
+           根据“全屏播放”通常期望铺满，因此使用 cover */
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;   /* 覆盖整个屏幕，可能裁剪视频边缘，但无黑边，沉浸感强 */
+            display: block;
+            outline: none;
+            cursor: pointer;     /* 提示可点击，提升交互感 */
+        }
+
+        /* 可选：添加一个透明层确保整个区域都能触发点击（视频本身已占满且有点击，但为了绝对可靠，再加一个覆盖层？ 
+           不过视频元素自身就能接收点击事件，且由于视频区域覆盖全屏，点击视频即可。但为了防止未来某些浏览器视频控件拦截部分点击，
+           我们在视频上方叠加一个透明的点击层，但需确保视频控件仍可操作（如音量、暂停等），但需求是点击任意地方跳转，
+           通常用户预期点击视频区域就跳转，为了完美无死角且不影响原生控件(暂停/播放等)会冲突？ 
+           根据需求: "点击任意地方跳转到文件（6创作.html）"，意味着单击即跳转，此时如果用户想调节音量或暂停可能会误跳。
+           但是需求明确是跳转，所以我们要完全接管点击，并阻止视频默认的点击行为(比如播放/暂停)。这样更符合“单击即跳转”的业务逻辑。
+           因此添加一个透明覆盖层，或者直接在video上监听click并阻止默认事件? 但video本身默认点击会暂停/播放，需求不需要暂停/播放，只需要跳转。
+           因此最佳实践：用一个透明的div覆盖整个屏幕，该div接收点击后跳转，同时视频依然可见且可看但无法通过点击控制播放/暂停。
+           但这样会影响任何视频控件（如控制条）的点击，但既然全屏且要求跳转，通常这类场景是广告/引导页，无需视频控制，用户点击即跳转。
+           为了完全符合“点击任意地方跳转”，且不影响视频视觉，使用透明层是最可靠的。
+        */
+        .click-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;          /* 高于视频层 */
+            background-color: transparent;
+            cursor: pointer;
+            /* 确保不会干扰任何视频底层的事件但又能拦截点击，且视频控件区域也不影响点击跳转 */
+        }
+
+        /* 可选提示：为了用户体验，添加一个极简提示浮层（半透明），告知用户点击跳转，但非必须。
+           为了符合需求不干扰视觉，但为了友好可以加一个小提示，用户可忽略。但完全不影响核心功能。 */
+        .hint {
+            position: fixed;
+            bottom: 20px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            z-index: 3;
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.7);
+            background-color: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(5px);
+            padding: 8px 16px;
+            border-radius: 40px;
+            width: fit-content;
+            margin: 0 auto;
+            pointer-events: none;  /* 让提示文字不拦截点击，点击依然穿透到overlay */
+            font-weight: 500;
+            letter-spacing: 0.5px;
+        }
+
+        /* 移动端适配，保证没有任何边距 */
+        @media (max-width: 768px) {
+            .hint {
+                font-size: 12px;
+                bottom: 15px;
+                padding: 6px 14px;
+            }
+        }
+
+        /* 针对某些浏览器全屏API可能导致滚动，保证body无滚动 */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 视频容器，播放指定本地视频文件 STG_vessel (1).mp4 -->
+    <div class="video-wrapper">
+        <video id="fullscreenVideo" autoplay loop muted playsinline webkit-playsinline>
+            <!-- 
+                视频源指向本地同目录下的 "STG_vessel (1).mp4"
+                注意: 如果视频文件不在同一目录，需要根据实际路径修改。
+                由于您提供的名字包含空格和括号，确保文件名正确。
+                同时由于浏览器安全策略，需要用户交互才能自动播放带声音的视频，但加了 muted 属性可以绕过自动播放策略。
+                为了全屏自动循环播放体验，默认静音播放(用户可手动取消静音，但点击会跳转，所以没必要保留声音交互？ 
+                但根据需求“全屏播放本地视频”，通常期望有声音体验，但为了自动播放策略，如果希望有声音必须用户先点击。
+                然而点击就会跳转，所以无法既保留声音又自动播放，所以采用静音自动循环播放方案，这样一进入页面视频自动播放且循环，体验完整。
+                如果需要带声音，由于点击即跳转，用户来不及开启声音，故静音是合理方案。
+            -->
+            <source src="STG_vessel (1).mp4" type="video/mp4">
+            您的浏览器不支持 HTML5 视频播放。
+        </video>
+    </div>
+
+    <!-- 透明点击层：确保点击任意地方（包括视频画面、空白区域）均触发跳转到 6创作.html -->
+    <div class="click-overlay" id="jumpOverlay"></div>
+
+    <!-- 非侵入性提示：告诉用户点击任意位置跳转（可读性高但不影响交互） -->
+    
+
+    <script>
+        (function() {
+            // 获取视频元素
+            const video = document.getElementById('fullscreenVideo');
+            const overlay = document.getElementById('jumpOverlay');
+            
+            // 跳转目标文件: 6创作.html (与当前html在同一目录下，根据需求严格跳转)
+            const targetUrl = '6创作.html';
+            
+            // 定义跳转函数 (无额外条件，直接跳转)
+            function redirectToTarget() {
+                // 可以添加一个小延迟避免过于灵敏，但直接跳转体验最直接
+                // 使用 window.location.href 进行跳转，支持相对路径
+                window.location.href = targetUrl;
+            }
+            
+            // 方法1: 透明覆盖层监听点击 (最稳妥，覆盖全屏任意位置)
+            if (overlay) {
+                overlay.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();  // 阻止冒泡（实际上无必要，但保持干净）
+                    redirectToTarget();
+                });
+            }
+            
+            // 额外安全机制：为了防止某些极端情况overlay未覆盖完整(比如某些怪异渲染)，video本身也监听click事件作为后备
+            // 但注意video上已经有overlay挡住，所以video不会收到click，为了双保险，将video的指针事件设为auto？但会被overlay拦截。
+            // 因为overlay层级更高，video不会收到点击。但为了绝对可靠性，再次确保点击事件必定跳转。
+            // 另外，某些移动端可能会因为长按菜单等干扰，但click事件足够。
+            
+            // 可选: 防止视频默认的点击播放/暂停干扰 (由于overlay拦截，视频本身不会收到点击，无需额外处理)
+            // 但为了确保用户点击不到视频控件（音量、进度条等），overlay完美遮盖，所以视频的原生控件无法被点击，也就不会误操作。
+            
+            // 视频自动播放策略: 确保视频能够自动播放，并且循环 (已设置autoplay loop muted)
+            // 处理一些浏览器需要手动播放的兼容: 监听页面加载完成，尝试play并捕获可能错误
+            document.addEventListener('DOMContentLoaded', function() {
+                // 确保视频自动播放 (尤其移动端)
+                if (video) {
+                    // 由于设置了autoplay和muted，大部分现代浏览器会自动播放。
+                    // 但为了万无一失，再手动调用play()
+                    const playPromise = video.play();
+                    if (playPromise !== undefined) {
+                        playPromise.catch(error => {
+                            // 自动播放失败时，静默处理（通常不会发生，因为muted属性）
+                            console.log("自动播放被阻止（极少见）:", error);
+                            // 可尝试用户首次任意点击时播放，但因为点击就跳转，所以无法播放声音，静默即可。
+                            // 不影响体验。
+                        });
+                    }
+                }
+            });
+            
+            // 增加全屏API增强：让视频真正全屏显示（但CSS已经做了fixed全屏，覆盖整个视口，同样体验）
+            // 但如果用户浏览器有地址栏/工具栏，CSS的100vh/100vw通常覆盖整个可视区域，已经达到全屏效果。
+            // 为了更沉浸，可监听页面加载后尝试全屏API？但需要用户交互，不建议强行全屏，而且点击会跳转，体验不佳。
+            // 默认CSS全屏显示已经满足需求，无需额外requestFullscreen。
+            
+            // 处理视频循环播放: 使用loop属性已足够，当结束时自动重播
+            // 另外，增加视频加载失败提示（控制台输出，不影响UI）
+            if (video) {
+                video.addEventListener('error', function(e) {
+                    console.error('视频加载失败，请确保文件 "STG_vessel (1).mp4" 存在于当前目录，且文件名正确（包含空格和括号）');
+                    // 可选：在hint区域短暂提示
+                    const hintDiv = document.querySelector('.hint');
+                    if (hintDiv) {
+                        const originalText = hintDiv.innerText;
+                        hintDiv.innerText = '⚠️ 视频文件未找到，点击仍可跳转 ⚠️';
+                        hintDiv.style.backgroundColor = 'rgba(0,0,0,0.7)';
+                        hintDiv.style.color = '#ffaaaa';
+                        setTimeout(() => {
+                            hintDiv.innerText = originalText;
+                            hintDiv.style.backgroundColor = 'rgba(0, 0, 0, 0.4)';
+                            hintDiv.style.color = 'rgba(255, 255, 255, 0.7)';
+                        }, 3000);
+                    }
+                });
+                
+                // 保证视频加载后，如果因为某些原因未能自动开始，再次尝试
+                video.addEventListener('loadeddata', function() {
+                    // 确保循环播放的可靠性
+                    if (video.paused) {
+                        video.play().catch(e => console.log('播放失败', e));
+                    }
+                });
+            }
+            
+            // 针对移动端的触摸事件优化：确保touch事件也能触发跳转（click在移动端会有300ms延迟，但现代浏览器基本消除）
+            // 为了最快响应，可以同时监听touchstart，但注意避免重复跳转，通过标志位限制短时间内多次跳转。
+            let isRedirecting = false;
+            const jumpHandler = function(e) {
+                if (isRedirecting) return;
+                isRedirecting = true;
+                // 对于触摸事件，防止默认行为（如滚动或缩放）
+                if (e.cancelable) {
+                    e.preventDefault();
+                }
+                redirectToTarget();
+                // 延迟重置标志（跳转后页面已变更，实际上无需重置）
+                setTimeout(() => { isRedirecting = false; }, 200);
+            };
+            
+            // 为了触摸屏更灵敏，在overlay上同时监听touchstart，并且阻止默认滚动等，确保点击即跳转
+            if (overlay) {
+                overlay.addEventListener('touchstart', jumpHandler, { passive: false });
+                // 同时click依然保留（兼容鼠标）
+                // 注意避免两次跳转，但touchstart和click会先后触发，通过isRedirecting阻止二次跳转
+                overlay.addEventListener('click', jumpHandler);
+            }
+            
+            // 后备: 如果在极少数情况下覆盖层失效（动态改变z-index等），body也监听点击，但body区域被覆盖层盖住不会触发。
+            // 为保证100%可靠，在document上监听但仅在目标为覆盖层或视频区域时? 不必，因覆盖层最可靠。
+            // 另外如果视频文件名称中包含空格，确保src正确编码？但直接用原始文件名，浏览器会处理空格为%20，一般情况下本地文件支持良好。
+            // 补充额外样式：保证没有任何元素阻挡点击层，确保body边距移除。
+        })();
+    </script>
+</body>
+</html>

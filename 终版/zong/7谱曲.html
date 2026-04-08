@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>晶蓝韵律 | 钢琴与手敲钟的淡蓝旋律</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            min-height: 100vh;
+            font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            position: relative;
+            overflow-x: hidden;
+            background: #b8d6f4;
+        }
+        
+        .glow-background {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: -2;
+            overflow: hidden;
+        }
+        
+        .glow-orb {
+            position: absolute;
+            width: 80vmax;
+            height: 80vmax;
+            border-radius: 50%;
+            filter: blur(80px);
+            opacity: 0.6;
+            animation: floatGlow 20s ease-in-out infinite;
+        }
+        
+        .glow-orb-secondary {
+            position: absolute;
+            width: 60vmax;
+            height: 60vmax;
+            border-radius: 50%;
+            filter: blur(100px);
+            opacity: 0.4;
+            animation: floatGlowSecondary 25s ease-in-out infinite;
+        }
+        
+        .glow-orb-tertiary {
+            position: absolute;
+            width: 40vmax;
+            height: 40vmax;
+            border-radius: 50%;
+            filter: blur(60px);
+            opacity: 0.5;
+            animation: floatGlowTertiary 18s ease-in-out infinite;
+        }
+        
+        .glow-wave {
+            position: absolute;
+            width: 150%;
+            height: 150%;
+            top: -25%;
+            left: -25%;
+            background: radial-gradient(circle at 30% 40%, rgba(100, 180, 250, 0.15) 0%, transparent 60%);
+            animation: rotateWave 30s linear infinite;
+            pointer-events: none;
+        }
+        
+        .glow-wave:nth-child(2) {
+            animation: rotateWaveReverse 35s linear infinite;
+            background: radial-gradient(circle at 70% 60%, rgba(150, 120, 220, 0.12) 0%, transparent 60%);
+        }
+        
+        @keyframes floatGlow {
+            0% { transform: translate(10%, 10%) scale(1); opacity: 0.5; }
+            25% { transform: translate(30%, -10%) scale(1.1); opacity: 0.65; }
+            50% { transform: translate(-10%, 20%) scale(0.95); opacity: 0.55; }
+            75% { transform: translate(20%, -20%) scale(1.05); opacity: 0.6; }
+            100% { transform: translate(10%, 10%) scale(1); opacity: 0.5; }
+        }
+        
+        @keyframes floatGlowSecondary {
+            0% { transform: translate(-20%, -20%) scale(1); opacity: 0.35; }
+            33% { transform: translate(10%, 30%) scale(1.15); opacity: 0.5; }
+            66% { transform: translate(30%, -10%) scale(0.9); opacity: 0.4; }
+            100% { transform: translate(-20%, -20%) scale(1); opacity: 0.35; }
+        }
+        
+        @keyframes floatGlowTertiary {
+            0% { transform: translate(50%, 30%) scale(0.8); opacity: 0.4; }
+            50% { transform: translate(20%, 60%) scale(1.2); opacity: 0.6; }
+            100% { transform: translate(50%, 30%) scale(0.8); opacity: 0.4; }
+        }
+        
+        @keyframes rotateWave {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        
+        @keyframes rotateWaveReverse {
+            from { transform: rotate(360deg); }
+            to { transform: rotate(0deg); }
+        }
+        
+        .music-card {
+            max-width: 680px;
+            width: 100%;
+            background: rgba(245, 250, 255, 0.2);
+            backdrop-filter: blur(20px);
+            border-radius: 56px;
+            box-shadow: 0 25px 45px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+            padding: 28px 32px 42px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            transition: all 0.3s ease;
+            text-align: center;
+            position: relative;
+            z-index: 10;
+        }
+
+        h1 {
+            font-size: 1.9rem;
+            font-weight: 600;
+            background: linear-gradient(135deg, #ffffff, #d4e8ff);
+            background-clip: text;
+            -webkit-background-clip: text;
+            color: transparent;
+            letter-spacing: -0.3px;
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            justify-content: center;
+            margin-bottom: 8px;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 small {
+            font-size: 0.8rem;
+            background: rgba(255,255,255,0.25);
+            backdrop-filter: blur(8px);
+            color: #ffffff;
+            padding: 4px 12px;
+            border-radius: 40px;
+            font-weight: normal;
+        }
+
+        .action-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+            margin-bottom: 20px;
+        }
+
+        .btn-generate {
+            border: none;
+            font-weight: 600;
+            font-size: 1rem;
+            color: white;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            justify-content: center;
+            background: rgba(31, 119, 170, 0.9);
+            backdrop-filter: blur(4px);
+            padding: 14px 32px;
+            min-width: 200px;
+            border-radius: 60px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .btn-generate:hover {
+            transform: scale(0.97);
+            background: rgba(15, 97, 144, 0.95);
+        }
+
+        .btn-generate:disabled {
+            background: rgba(170, 195, 212, 0.7);
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .btn-download {
+            background: rgba(50, 150, 100, 0.9);
+        }
+        
+        .btn-download:hover {
+            background: rgba(40, 120, 80, 0.95);
+        }
+
+        .player-area {
+            background: rgba(227, 240, 250, 0.25);
+            backdrop-filter: blur(16px);
+            border-radius: 48px;
+            padding: 18px 22px;
+            transition: all 0.2s;
+            margin-top: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .audio-controls {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .audio-controls span {
+            color: rgba(255, 255, 255, 0.9);
+            text-shadow: 0 1px 2px rgba(0,0,0,0.1);
+        }
+
+        audio {
+            width: 100%;
+            margin-top: 12px;
+            border-radius: 60px;
+            outline: none;
+        }
+
+        .loading-spinner {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border: 2px solid rgba(255,255,255,0.5);
+            border-top: 2px solid white;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .download-row {
+            display: flex;
+            justify-content: center;
+            margin-top: 16px;
+        }
+
+        @media (max-width: 550px) {
+            .music-card {
+                padding: 20px;
+            }
+            h1 { font-size: 1.5rem; }
+            .btn-generate { padding: 12px 20px; min-width: 160px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="glow-background">
+    <div class="glow-wave"></div>
+    <div class="glow-wave"></div>
+    <div class="glow-orb" id="glowOrb1"></div>
+    <div class="glow-orb-secondary" id="glowOrb2"></div>
+    <div class="glow-orb-tertiary" id="glowOrb3"></div>
+</div>
+
+<div class="music-card">
+    <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap;">
+        <h1>
+            开始创作
+            
+        </h1>
+    </div>
+
+    <div class="action-buttons" id="actionButtonsContainer">
+        <button class="btn-generate" id="generateBtn">生成乐曲</button>
+    </div>
+
+    <div class="player-area" id="playerArea" style="display: none;">
+        <div class="audio-controls">
+            <span>🎧 生成乐曲</span>
+            <audio id="audioPlayer" controls style="flex:1; min-width: 180px;"></audio>
+        </div>
+        <div class="download-row" id="downloadRow" style="display: none;">
+            <button class="btn-generate btn-download" id="downloadBtn">保存</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ================== 配置 ==================
+    let currentAudioUrl = null;
+    let currentMood = 0.65;
+    let isGenerating = false;
+    
+    // DOM 元素
+    const generateBtn = document.getElementById('generateBtn');
+    const playerArea = document.getElementById('playerArea');
+    const audioPlayer = document.getElementById('audioPlayer');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const downloadRow = document.getElementById('downloadRow');
+    
+    function getMoodAdjective(moodVal) {
+        if (moodVal >= 0.8) return "明亮欢快，充满希望，钟声跳跃，钢琴旋律如春风拂面";
+        if (moodVal >= 0.6) return "温暖安宁，略带甜意，手敲钟如星光闪烁，钢琴舒展流畅";
+        if (moodVal >= 0.4) return "平静沉思，细腻内敛，钟声疏落，钢琴带有些许忧郁氛围";
+        if (moodVal >= 0.2) return "静谧幽远，轻雾弥漫，手敲钟偶尔点缀，钢琴低回轻柔";
+        return "极静空灵，冥想意境，钟声如遥远梦境，钢琴极简留白";
+    }
+    
+    // ================== 高品质音乐生成（使用 Web Audio API）==================
+    async function generateHighQualityMusic() {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const sampleRate = 44100;
+        const duration = 28;
+        const offlineContext = new OfflineAudioContext(2, sampleRate * duration, sampleRate);
+        
+        const notes = [
+            261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25,
+            587.33, 659.25, 698.46, 783.99, 880.00, 987.77, 1046.50
+        ];
+        
+        const masterGain = offlineContext.createGain();
+        masterGain.gain.value = 0.35;
+        masterGain.connect(offlineContext.destination);
+        
+        const bellBus = offlineContext.createGain();
+        bellBus.gain.value = 0.18;
+        bellBus.connect(masterGain);
+        
+        const tempoFactor = 0.8 + (currentMood * 0.6);
+        const baseBPM = 90 * tempoFactor;
+        const beatDuration = 60 / baseBPM;
+        
+        const moodNoteOffset = Math.floor((1 - currentMood) * 3);
+        
+        const melodyPatterns = [
+            [0, 2, 4, 5, 4, 2, 0, -2],
+            [0, 3, 5, 3, 0, -3, -5, -3],
+            [0, 4, 7, 4, 0, -4, -7, -4],
+            [0, 1, 3, 5, 3, 1, 0, -1]
+        ];
+        
+        const selectedPattern = melodyPatterns[Math.floor(currentMood * melodyPatterns.length) % melodyPatterns.length];
+        
+        let currentTime = 0;
+        
+        for (let i = 0; currentTime < duration - 3 && i < 200; i++) {
+            const patternIndex = i % selectedPattern.length;
+            let noteOffset = selectedPattern[patternIndex];
+            
+            if (currentMood > 0.7) {
+                noteOffset = Math.min(7, noteOffset + 1);
+            } else if (currentMood < 0.3) {
+                noteOffset = Math.max(-3, noteOffset - 1);
+            }
+            
+            const baseIndex = Math.floor(i / 8) % (notes.length - 4) + moodNoteOffset;
+            const noteIndex = Math.max(0, Math.min(notes.length - 1, baseIndex + noteOffset));
+            const frequency = notes[noteIndex];
+            
+            const osc1 = offlineContext.createOscillator();
+            const osc2 = offlineContext.createOscillator();
+            const osc3 = offlineContext.createOscillator();
+            const noteGain = offlineContext.createGain();
+            
+            osc1.type = 'triangle';
+            osc2.type = 'sine';
+            osc3.type = 'sine';
+            
+            osc1.frequency.value = frequency;
+            osc2.frequency.value = frequency * 2.01;
+            osc3.frequency.value = frequency * 4.02;
+            
+            noteGain.gain.setValueAtTime(0.25, currentTime);
+            noteGain.gain.exponentialRampToValueAtTime(0.0001, currentTime + beatDuration * 0.6);
+            
+            osc1.connect(noteGain);
+            osc2.connect(noteGain);
+            osc3.connect(noteGain);
+            noteGain.connect(masterGain);
+            
+            const noteLength = beatDuration * (0.6 + Math.random() * 0.2);
+            osc1.start(currentTime);
+            osc2.start(currentTime);
+            osc3.start(currentTime);
+            osc1.stop(currentTime + noteLength);
+            osc2.stop(currentTime + noteLength);
+            osc3.stop(currentTime + noteLength);
+            
+            const bellFrequency = Math.random() * (currentMood > 0.6 ? 4 : 8);
+            if (i % Math.max(2, Math.floor(bellFrequency)) === 0 && i > 0) {
+                const bellOsc = offlineContext.createOscillator();
+                const bellNoteGain = offlineContext.createGain();
+                
+                bellOsc.type = 'sine';
+                const bellFreq = frequency * (Math.random() > 0.5 ? 2.5 : 2.0);
+                bellOsc.frequency.value = bellFreq;
+                
+                bellNoteGain.gain.setValueAtTime(0.12, currentTime);
+                bellNoteGain.gain.exponentialRampToValueAtTime(0.0001, currentTime + 0.35);
+                
+                bellOsc.connect(bellNoteGain);
+                bellNoteGain.connect(bellBus);
+                
+                bellOsc.start(currentTime);
+                bellOsc.stop(currentTime + 0.35);
+            }
+            
+            if (i % 2 === 0) {
+                const bassOsc = offlineContext.createOscillator();
+                const bassGain = offlineContext.createGain();
+                bassOsc.type = 'sine';
+                bassOsc.frequency.value = frequency / 2;
+                bassGain.gain.setValueAtTime(0.08, currentTime);
+                bassGain.gain.exponentialRampToValueAtTime(0.0001, currentTime + beatDuration);
+                bassOsc.connect(bassGain);
+                bassGain.connect(masterGain);
+                bassOsc.start(currentTime);
+                bassOsc.stop(currentTime + beatDuration);
+            }
+            
+            currentTime += beatDuration;
+        }
+        
+        const fadeOut = offlineContext.createGain();
+        fadeOut.gain.setValueAtTime(1, duration - 3);
+        fadeOut.gain.exponentialRampToValueAtTime(0.0001, duration);
+        masterGain.connect(fadeOut);
+        fadeOut.connect(offlineContext.destination);
+        
+        const renderedBuffer = await offlineContext.startRendering();
+        const wavBlob = bufferToWav(renderedBuffer);
+        return URL.createObjectURL(wavBlob);
+    }
+    
+    function bufferToWav(buffer) {
+        const numChannels = buffer.numberOfChannels;
+        const sampleRate = buffer.sampleRate;
+        const format = 1;
+        const bitDepth = 16;
+        
+        let samples;
+        if (numChannels === 2) {
+            const left = buffer.getChannelData(0);
+            const right = buffer.getChannelData(1);
+            samples = new Float32Array(left.length);
+            for (let i = 0; i < left.length; i++) {
+                samples[i] = (left[i] + right[i]) / 2;
+            }
+        } else {
+            samples = buffer.getChannelData(0);
+        }
+        
+        const wav = new DataView(new ArrayBuffer(44 + samples.length * 2));
+        
+        writeString(wav, 0, 'RIFF');
+        wav.setUint32(4, 36 + samples.length * 2, true);
+        writeString(wav, 8, 'WAVE');
+        writeString(wav, 12, 'fmt ');
+        wav.setUint32(16, 16, true);
+        wav.setUint16(20, format, true);
+        wav.setUint16(22, 1, true);
+        wav.setUint32(24, sampleRate, true);
+        wav.setUint32(28, sampleRate * 2, true);
+        wav.setUint16(32, 2, true);
+        wav.setUint16(34, bitDepth, true);
+        
+        writeString(wav, 36, 'data');
+        wav.setUint32(40, samples.length * 2, true);
+        
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++) {
+            const sample = Math.max(-1, Math.min(1, samples[i]));
+            wav.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+            offset += 2;
+        }
+        
+        return new Blob([wav], { type: 'audio/wav' });
+    }
+    
+    function writeString(view, offset, str) {
+        for (let i = 0; i < str.length; i++) {
+            view.setUint8(offset + i, str.charCodeAt(i));
+        }
+    }
+    
+    // ================== 主生成函数 ==================
+    async function generateMusic() {
+        if (isGenerating) return;
+        
+        isGenerating = true;
+        generateBtn.disabled = true;
+        generateBtn.innerHTML = '<span class="loading-spinner"></span> 生成中...';
+        playerArea.style.display = 'none';
+        downloadRow.style.display = 'none';
+        
+        try {
+            const audioUrl = await generateHighQualityMusic();
+            
+            if (audioUrl) {
+                if (currentAudioUrl && currentAudioUrl.startsWith('blob:')) {
+                    URL.revokeObjectURL(currentAudioUrl);
+                }
+                currentAudioUrl = audioUrl;
+                audioPlayer.src = audioUrl;
+                
+                playerArea.style.display = 'block';
+                downloadRow.style.display = 'flex';
+                playerArea.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            
+        } catch (error) {
+            console.error('生成失败:', error);
+        } finally {
+            isGenerating = false;
+            generateBtn.disabled = false;
+            generateBtn.innerHTML = '快来听听吧';
+        }
+    }
+    
+    async function downloadAudio() {
+        if (audioPlayer.src && audioPlayer.src !== '') {
+            try {
+                const response = await fetch(audioPlayer.src);
+                const blob = await response.blob();
+                const timestamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
+                const downloadUrl = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = `crystal_piano_bells_${timestamp}.wav`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(downloadUrl);
+            } catch (error) {
+                console.error('下载失败:', error);
+            }
+        }
+    }
+    
+    // ================== 动态光晕效果 ==================
+    const GLOW_CONFIG = {
+        colorChangeSpeed: 8000,
+        enableColorCycle: true,
+        colorPalette: [
+            { primary: "rgba(100, 180, 250, 0.5)", secondary: "rgba(60, 120, 200, 0.2)" },
+            { primary: "rgba(150, 120, 220, 0.5)", secondary: "rgba(100, 80, 180, 0.2)" },
+            { primary: "rgba(80, 200, 200, 0.5)", secondary: "rgba(50, 140, 160, 0.2)" },
+            { primary: "rgba(180, 140, 210, 0.5)", secondary: "rgba(130, 100, 170, 0.2)" },
+            { primary: "rgba(120, 190, 230, 0.5)", secondary: "rgba(70, 130, 190, 0.2)" },
+            { primary: "rgba(160, 130, 200, 0.5)", secondary: "rgba(110, 90, 160, 0.2)" }
+        ]
+    };
+    
+    let colorInterval = null;
+    let currentColorIndex = 0;
+    const glowOrb1 = document.getElementById('glowOrb1');
+    const glowOrb2 = document.getElementById('glowOrb2');
+    const glowOrb3 = document.getElementById('glowOrb3');
+    
+    function initGlowStyles() {
+        if (glowOrb1) {
+            glowOrb1.style.background = `radial-gradient(circle at center, ${GLOW_CONFIG.colorPalette[0].primary}, ${GLOW_CONFIG.colorPalette[0].secondary})`;
+            glowOrb1.style.top = "10%";
+            glowOrb1.style.left = "15%";
+        }
+        if (glowOrb2) {
+            glowOrb2.style.background = `radial-gradient(circle at center, ${GLOW_CONFIG.colorPalette[1].primary}, ${GLOW_CONFIG.colorPalette[1].secondary})`;
+            glowOrb2.style.bottom = "10%";
+            glowOrb2.style.right = "10%";
+        }
+        if (glowOrb3) {
+            glowOrb3.style.background = `radial-gradient(circle at center, ${GLOW_CONFIG.colorPalette[2].primary}, ${GLOW_CONFIG.colorPalette[2].secondary})`;
+            glowOrb3.style.bottom = "30%";
+            glowOrb3.style.left = "40%";
+        }
+    }
+    
+    function startGlowColorAnimation() {
+        initGlowStyles();
+        colorInterval = setInterval(() => {
+            currentColorIndex = (currentColorIndex + 1) % GLOW_CONFIG.colorPalette.length;
+            const colors = GLOW_CONFIG.colorPalette[currentColorIndex];
+            const nextColors = GLOW_CONFIG.colorPalette[(currentColorIndex + 1) % GLOW_CONFIG.colorPalette.length];
+            if (glowOrb1) glowOrb1.style.background = `radial-gradient(circle at center, ${colors.primary}, ${colors.secondary})`;
+            if (glowOrb2) glowOrb2.style.background = `radial-gradient(circle at center, ${nextColors.primary}, ${nextColors.secondary})`;
+            if (glowOrb3) {
+                const thirdIndex = (currentColorIndex + 2) % GLOW_CONFIG.colorPalette.length;
+                const thirdColors = GLOW_CONFIG.colorPalette[thirdIndex];
+                glowOrb3.style.background = `radial-gradient(circle at center, ${thirdColors.primary}, ${thirdColors.secondary})`;
+            }
+        }, GLOW_CONFIG.colorChangeSpeed);
+    }
+    
+    // ================== 初始化 ==================
+    function init() {
+        startGlowColorAnimation();
+        generateBtn.addEventListener('click', generateMusic);
+        downloadBtn.addEventListener('click', downloadAudio);
+        
+        const savedMood = localStorage.getItem('creationMoodValue') || localStorage.getItem('moodValue') || localStorage.getItem('userMoodScore');
+        if (savedMood) {
+            currentMood = parseFloat(savedMood);
+            if (isNaN(currentMood)) currentMood = 0.65;
+            currentMood = Math.max(0.1, Math.min(0.95, currentMood));
+        }
+    }
+    
+    window.addEventListener('beforeunload', () => {
+        if (colorInterval) clearInterval(colorInterval);
+        if (currentAudioUrl && currentAudioUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(currentAudioUrl);
+        }
+    });
+    
+    init();
+</script>
+</body>
+</html>

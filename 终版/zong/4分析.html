@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>AI心情解读 - 纯净卡片</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #a6ccea 100%);
+            font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', system-ui, -apple-system, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            position: relative;
+            cursor: default;
+        }
+
+        /* ========== 可配置参数 ========== */
+        :root {
+            --card-width: 800px;           /* 卡片宽度 */
+            --card-padding: 3rem 2rem;     /* 卡片内边距 */
+            --card-bg-opacity: 0.95;       /* 卡片背景透明度 (0-1) */
+            --quote-font-size: 1.8rem;     /* 心情文字字体大小 */
+            --icon-font-size: 4rem;        /* 表情图标字体大小 */
+            --sub-font-size: 0.9rem;       /* 副文字体大小 */
+            --border-radius: 2rem;          /* 卡片圆角 */
+        }
+
+        /* 主容器 - 极简卡片，只展示AI输出 */
+        .ai-container {
+            max-width: var(--card-width);
+            width: 100%;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, var(--card-bg-opacity));
+            border-radius: var(--border-radius);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .ai-container:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.3);
+        }
+
+        /* AI 输出核心区域 */
+        .ai-core {
+            padding: var(--card-padding);
+            text-align: center;
+        }
+
+        /* AI 心情显示区 */
+        .ai-mood-display {
+            min-height: 300px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1.5rem;
+        }
+
+        /* 加载状态 - 极简，无文字提示，仅有轻柔动画 */
+        .loading-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .loading-spinner {
+            width: 48px;
+            height: 48px;
+            border: 4px solid rgba(102, 126, 234, 0.2);
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* AI 结果展示 */
+        .result-state {
+            animation: fadeIn 0.6s ease;
+            width: 100%;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .mood-icon {
+            font-size: var(--icon-font-size);
+            margin-bottom: 0.5rem;
+            animation: bounce 0.5s ease;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .ai-quote {
+            font-size: var(--quote-font-size);
+            font-weight: 600;
+            color: #2d3748;
+            line-height: 1.4;
+            margin-bottom: 0.5rem;
+            letter-spacing: 1px;
+        }
+
+        .ai-sub {
+            font-size: var(--sub-font-size);
+            color: #9ca3af;
+            margin-top: 0.5rem;
+        }
+
+        /* 空状态 - 极简无提示文字（只留透明占位，无文字提醒） */
+        .empty-state {
+            color: transparent;
+            text-align: center;
+            padding: 2rem;
+        }
+        .empty-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            opacity: 0;
+        }
+        .empty-text {
+            font-size: 0;
+            line-height: 0;
+        }
+
+        /* 完全移除所有提示栏和倒计时指示器 */
+        .click-hint, .countdown-indicator {
+            display: none;
+        }
+
+        @media (max-width: 640px) {
+            :root {
+                --card-padding: 2rem 1.5rem;
+                --quote-font-size: 1.3rem;
+                --icon-font-size: 3rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="ai-container" id="aiContainer">
+    <div class="ai-core">
+        <!-- 只保留AI输出核心，无任何额外提示元素 -->
+        <div id="aiOutput" class="ai-mood-display">
+            <!-- 初始加载状态（纯视觉，无文字） -->
+            <div class="loading-state">
+                <div class="loading-spinner"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ==================== DeepSeek AI 配置 ====================
+    const DEEPSEEK_API_KEY = "sk-c773c6e028a04f539bdec42751dc888c";
+    const API_URL = "https://api.deepseek.com/v1/chat/completions";
+    
+    // 定义存储键名（与3记.html保持一致）
+    const STORAGE_KEY = 'daily_journal_snapshot';
+    
+    // 心情数值存储键名，供6创作.html调取（数值隐藏，仅代码中可见）
+    const MOOD_SCORE_KEY = 'userMoodScore';      // 存储数值 (-50 到 50)
+    const MOOD_ANALYSIS_KEY = 'moodAnalysis';    // 存储完整分析对象 {score, emotion, description}
+    
+    // 配置参数 - 延迟跳转移除，不再有倒计时，点击立即跳转（无任何提示）
+    const TARGET_PAGE = "5过渡.html"; // 跳转目标页面
+    
+    // DOM 元素
+    const aiOutputDiv = document.getElementById('aiOutput');
+    const aiContainer = document.getElementById('aiContainer');
+    
+    // 状态管理 - 确保只加载一次
+    let hasLoaded = false;        // 是否已经加载过AI分析
+    let currentAnalysis = "";      // 当前分析结果（文字版）
+    let currentMoodScore = 0;      // 当前心情数值 (-50~50) - 隐藏，仅代码中使用
+    let currentMoodEmotion = "";   // 情绪标签
+    let isLoading = false;         // 是否正在加载中
+    
+    // 显示加载状态（无文字，仅有动画）
+    function showLoadingState() {
+        if (hasLoaded) return;
+        aiOutputDiv.innerHTML = `
+            <div class="loading-state">
+                <div class="loading-spinner"></div>
+            </div>
+        `;
+    }
+    
+    // 根据心情数值获取对应的emoji（仅用于界面展示，不显示数值）
+    function getMoodEmojiByScore(score) {
+        if (score >= 40) return "😍🎉";
+        if (score >= 25) return "😊☀️";
+        if (score >= 10) return "🙂🌸";
+        if (score >= -10) return "😌🍃";
+        if (score >= -25) return "😔🌧️";
+        return "😢💕";
+    }
+    
+    // 显示AI分析结果（界面不显示数值，数值仅存储在代码中，无任何副文本/提示语）
+    function showResultState(analysisText, moodScore, emotionLabel = "") {
+        const displayEmoji = getMoodEmojiByScore(moodScore);
+        
+        // 完全移除任何额外副文本或提示，只有图标+核心句子（极简）
+        aiOutputDiv.innerHTML = `
+            <div class="result-state" style="text-align: center;">
+                <div class="mood-icon">${displayEmoji}</div>
+                <div class="ai-quote">${escapeHtml(analysisText)}</div>
+            </div>
+        `;
+        
+        currentAnalysis = analysisText;
+        currentMoodScore = moodScore;
+        currentMoodEmotion = emotionLabel;
+        
+        // 存储到 localStorage，供6创作.html调取（数值隐藏，仅代码中存储）
+        try {
+            const moodData = {
+                score: moodScore,           // -50 到 50 的数值（隐藏，供后续调用）
+                emotion: emotionLabel || (moodScore >= 20 ? "愉悦" : (moodScore >= -20 ? "平和" : "低回")),
+                description: analysisText,
+                timestamp: Date.now()
+            };
+            localStorage.setItem(MOOD_SCORE_KEY, moodScore.toString());
+            localStorage.setItem(MOOD_ANALYSIS_KEY, JSON.stringify(moodData));
+            console.log(`✅ 心情数值已存储（界面隐藏）: ${moodScore}`);
+        } catch(e) { console.warn("存储心情数值失败:", e); }
+        
+        hasLoaded = true;
+    }
+    
+    // 显示空状态（完全无任何提示文字，仅保留一个透明占位，确保无可见文本）
+    function showEmptyState() {
+        if (hasLoaded) return;
+        aiOutputDiv.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon"></div>
+                <div class="empty-text"></div>
+            </div>
+        `;
+        // 清空之前存储的心情数值（表示暂无有效分析）
+        try {
+            localStorage.removeItem(MOOD_SCORE_KEY);
+            localStorage.removeItem(MOOD_ANALYSIS_KEY);
+        } catch(e) {}
+    }
+    
+    // 显示错误状态（无文字，只保留静默占位）
+    function showErrorState() {
+        if (hasLoaded) return;
+        aiOutputDiv.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon"></div>
+                <div class="empty-text"></div>
+            </div>
+        `;
+    }
+    
+    // 简单的HTML转义
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+    
+    // ==================== 核心：从AI返回中提取心情数值 (-50~50) 隐藏处理 ====================
+    // 根据文本内容分析心情数值（本地备用分析）- 数值不显示在界面
+    function getLocalMoodScoreAndText(text) {
+        const lowerText = text.toLowerCase();
+        let score = 0;
+        let analysisText = "";
+        
+        // 开心类词汇加分
+        const happyWords = ["开心", "高兴", "快乐", "幸福", "美好", "喜悦", "愉快", "兴奋", "激动", "期待", "希望", "爱", "温暖", "阳光", "灿烂"];
+        // 消极类词汇减分
+        const sadWords = ["难过", "伤心", "痛苦", "悲伤", "失望", "绝望", "沮丧", "焦虑", "紧张", "害怕", "恐惧", "愤怒", "生气", "恼火", "疲惫", "累", "困", "疲倦"];
+        
+        let happyCount = 0;
+        let sadCount = 0;
+        
+        happyWords.forEach(word => {
+            if (lowerText.includes(word)) happyCount++;
+        });
+        sadWords.forEach(word => {
+            if (lowerText.includes(word)) sadCount++;
+        });
+        
+        score = (happyCount - sadCount) * 8;
+        
+        if (lowerText.includes("非常开心") || lowerText.includes("超级快乐")) score += 10;
+        if (lowerText.includes("崩溃") || lowerText.includes("绝望")) score -= 15;
+        if (lowerText.includes("疲惫") || lowerText.includes("累")) score -= 8;
+        if (lowerText.includes("期待") || lowerText.includes("憧憬")) score += 6;
+        
+        score = Math.min(50, Math.max(-50, score));
+        
+        // 根据分数生成心情描述文字（界面显示，不包含数值）
+        if (score >= 40) {
+            analysisText = "我感受到满满的快乐与阳光，心情明媚如春日✨";
+        } else if (score >= 25) {
+            analysisText = "我感受到愉悦与期待，一切都充满希望🌟";
+        } else if (score >= 10) {
+            analysisText = "我感受到温暖与宁静，心情平稳向好🌸";
+        } else if (score >= -10) {
+            analysisText = "我感受到内心的平和，岁月静好🍃";
+        } else if (score >= -25) {
+            analysisText = "我感受到一丝低沉，给自己一点温柔🌙";
+        } else if (score >= -40) {
+            analysisText = "我感受到有些疲惫，抱抱你，会好起来的💕";
+        } else {
+            analysisText = "我感受到情绪的波澜，愿你心安，我在陪你🤗";
+        }
+        
+        return { score, analysisText };
+    }
+    
+    // 解析AI返回的内容，提取心情数值（-50~50）- 数值仅用于存储，不显示
+    function parseMoodScoreFromAI(aiResponse, originalText = "") {
+        let scoreMatch = aiResponse.match(/数值[:：]\s*(-?\d+)/);
+        if (scoreMatch) {
+            let extracted = parseInt(scoreMatch[1]);
+            if (!isNaN(extracted) && extracted >= -50 && extracted <= 50) {
+                return extracted;
+            }
+        }
+        
+        const lowerResponse = aiResponse.toLowerCase();
+        if (lowerResponse.includes("快乐") || lowerResponse.includes("开心") || lowerResponse.includes("阳光")) {
+            return 35;
+        } else if (lowerResponse.includes("愉悦") || lowerResponse.includes("期待")) {
+            return 25;
+        } else if (lowerResponse.includes("温暖") || lowerResponse.includes("平静")) {
+            return 10;
+        } else if (lowerResponse.includes("平和") || lowerResponse.includes("安宁")) {
+            return 0;
+        } else if (lowerResponse.includes("低沉") || lowerResponse.includes("忧伤")) {
+            return -20;
+        } else if (lowerResponse.includes("难过") || lowerResponse.includes("伤心")) {
+            return -30;
+        } else if (lowerResponse.includes("疲惫") || lowerResponse.includes("累")) {
+            return -15;
+        } else if (lowerResponse.includes("愤怒") || lowerResponse.includes("生气")) {
+            return -25;
+        } else if (lowerResponse.includes("烦躁")) {
+            return -10;
+        }
+        
+        if (originalText) {
+            const localResult = getLocalMoodScoreAndText(originalText);
+            return localResult.score;
+        }
+        
+        return 0;
+    }
+    
+    // ==================== DeepSeek AI 心情分析函数（带数值，数值隐藏） ====================
+    async function analyzeMoodWithAI(text) {
+        if (!text || text.trim() === "") {
+            return null;
+        }
+        
+        try {
+            const prompt = `请根据以下日记内容，分析作者当前的心情。你需要完成两件事：
+1. 用一句温暖治愈的话表达你的感受，格式必须为"我感受到..."开头，总字数严格不超过20个字（包括标点符号）。
+2. 给出一个心情数值，范围从-50到50，-50表示非常低落，0表示中性平和，+50表示非常愉悦开心。将这个数值放在输出内容的末尾，格式为" [数值:数字]"
+
+示例输出："我感受到满满的快乐与阳光 [数值:42]"
+或者："我感受到一丝忧伤与疲惫 [数值:-28]"
+
+请只输出这一句话（包含数值），不要有任何额外解释。
+
+日记内容：${text.substring(0, 800)}`;
+            
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
+                },
+                body: JSON.stringify({
+                    model: "deepseek-chat",
+                    messages: [
+                        {
+                            role: "system",
+                            content: "你是一个温柔贴心的情绪分析师，擅长从文字中捕捉情感。你的回答必须温暖治愈，以'我感受到...'开头，并在末尾添加心情数值如' [数值:数字]'，总字数不超过30字。数值范围为-50到50。"
+                        },
+                        {
+                            role: "user",
+                            content: prompt
+                        }
+                    ],
+                    temperature: 0.7,
+                    max_tokens: 80
+                })
+            });
+            
+            if (!response.ok) {
+                throw new Error(`API 请求失败: ${response.status}`);
+            }
+            
+            const data = await response.json();
+            let aiFullResponse = data.choices[0].message.content.trim();
+            
+            let analysisText = aiFullResponse;
+            let moodScore = 0;
+            
+            const scoreRegex = /\[数值[:：]\s*(-?\d+)\]/;
+            const match = aiFullResponse.match(scoreRegex);
+            if (match) {
+                moodScore = parseInt(match[1]);
+                moodScore = Math.min(50, Math.max(-50, moodScore));
+                analysisText = aiFullResponse.replace(scoreRegex, '').trim();
+            } else {
+                const localResult = getLocalMoodScoreAndText(text);
+                moodScore = localResult.score;
+                if (!analysisText.startsWith("我感受到")) {
+                    analysisText = "我感受到" + analysisText;
+                }
+            }
+            
+            if (!analysisText.startsWith("我感受到")) {
+                if (analysisText.startsWith("我感受")) {
+                    analysisText = "我感受到" + analysisText.substring(3);
+                } else {
+                    analysisText = "我感受到 " + analysisText;
+                }
+            }
+            
+            if (analysisText.length > 25) {
+                analysisText = analysisText.substring(0, 25);
+            }
+            
+            let emotionLabel = "";
+            if (moodScore >= 35) emotionLabel = "愉悦";
+            else if (moodScore >= 15) emotionLabel = "开心";
+            else if (moodScore >= -15) emotionLabel = "平和";
+            else if (moodScore >= -35) emotionLabel = "低回";
+            else emotionLabel = "沉静";
+            
+            return { analysisText, moodScore, emotionLabel };
+            
+        } catch (error) {
+            console.error('AI 分析出错:', error);
+            const localResult = getLocalMoodScoreAndText(text);
+            return {
+                analysisText: localResult.analysisText,
+                moodScore: localResult.score,
+                emotionLabel: localResult.score >= 20 ? "愉悦" : (localResult.score >= -20 ? "平和" : "低回")
+            };
+        }
+    }
+    
+    // 核心: 从存储中调取文字并进行AI分析 - 只执行一次
+    async function retrieveAndDisplayText() {
+        if (hasLoaded || isLoading) {
+            console.log("AI解读已加载过，不再重复加载");
+            return;
+        }
+        
+        isLoading = true;
+        
+        let storedText = null;
+        
+        try {
+            storedText = localStorage.getItem(STORAGE_KEY);
+            if (storedText && storedText !== "null" && storedText !== "undefined") {
+                console.log("成功从 localStorage 读取到日记内容，长度:", storedText.length);
+            } else {
+                storedText = null;
+            }
+        } catch(e) { console.warn(e); }
+        
+        if (!storedText) {
+            try {
+                storedText = sessionStorage.getItem(STORAGE_KEY);
+                if (storedText && storedText !== "null") {
+                    console.log("从 sessionStorage 读取到日记内容");
+                } else {
+                    storedText = null;
+                }
+            } catch(e) {}
+        }
+        
+        if (!storedText) {
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlText = urlParams.get('content');
+            if (urlText) {
+                storedText = decodeURIComponent(urlText);
+                console.log("从 URL 参数读取到内容");
+                try {
+                    localStorage.setItem(STORAGE_KEY, storedText);
+                } catch(e) {}
+            }
+        }
+        
+        if (storedText && storedText !== "" && storedText.trim() !== "") {
+            await analyzeAndDisplayMood(storedText);
+        } else {
+            showEmptyState();
+        }
+        
+        isLoading = false;
+    }
+    
+    // 分析并显示心情（数值隐藏，仅存储）
+    async function analyzeAndDisplayMood(text) {
+        if (hasLoaded) return;
+        
+        if (!text || text.trim() === "") {
+            showEmptyState();
+            return;
+        }
+        
+        showLoadingState();
+        
+        try {
+            const result = await analyzeMoodWithAI(text);
+            if (result && result.analysisText) {
+                showResultState(result.analysisText, result.moodScore, result.emotionLabel);
+            } else {
+                const localResult = getLocalMoodScoreAndText(text);
+                showResultState(localResult.analysisText, localResult.score, "平和");
+            }
+        } catch (error) {
+            console.error("分析过程出错:", error);
+            const localResult = getLocalMoodScoreAndText(text);
+            showResultState(localResult.analysisText, localResult.score, "平和");
+        }
+    }
+    
+    // ========== 点击跳转逻辑 (无任何提示，直接跳转) ==========
+    function handleContainerClick(e) {
+        e.stopPropagation();
+        // 任何状态下点击卡片都直接跳转（无需等待倒计时，无提示）
+        window.location.href = TARGET_PAGE;
+    }
+    
+    // 页面加载时只执行一次AI分析
+    document.addEventListener('DOMContentLoaded', async () => {
+        console.log("页面加载，开始首次AI分析（纯净卡片，无任何提示词）");
+        await retrieveAndDisplayText();
+        
+        if (aiContainer) {
+            aiContainer.addEventListener('click', handleContainerClick);
+        }
+    });
+    
+    // 为调试提供全局方法（供外部调用，数值仍可通过代码获取）
+    window.getCurrentMoodScore = () => currentMoodScore;
+    window.getMoodAnalysisData = () => ({
+        score: currentMoodScore,
+        description: currentAnalysis,
+        emotion: currentMoodEmotion
+    });
+    
+    // 存储变化监听（仅在未加载时触发）
+    window.addEventListener('storage', (event) => {
+        if (event.key === STORAGE_KEY && !hasLoaded && !isLoading) {
+            console.log("检测到存储变化，开始分析");
+            retrieveAndDisplayText();
+        }
+    });
+</script>
+
+<!-- 
+    纯净卡片版：删除所有小提示词、倒计时、点击提示、副文本
+    ✅ 界面只显示：emoji图标 + AI生成的心情文字（如“我感受到...”）
+    ✅ 没有任何“加载中文字”、“等待日记”、“倒计时”、“点击跳转提示”
+    ✅ 心情数值完全隐藏，仅存储在 localStorage 供后续页面调用
+    ✅ 点击卡片任意位置直接跳转到 5过渡.html
+    ✅ 所有副文本（.ai-sub）已移除，空状态无任何可见文字，加载时只有旋转圆圈无文字
+-->
+</body>
+</html>

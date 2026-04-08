@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>p5.js - 动态波动线框 | 自定义表情栏 + 完美中文输入 + 跳转按钮</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #daf0f8 0%, #dcddf7 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            position: relative;
+        }
+        canvas {
+            display: block;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            border-radius: 4px;
+            cursor: text;
+            position: relative;
+            z-index: 1;
+        }
+        .controls-info {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+        }
+        .status {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.6);
+            color: #ffd966;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 11px;
+            pointer-events: none;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+        }
+        /* 自定义按钮样式 - 全局位置可通过 JS 动态控制，同时保留样式 */
+        .finish-btn {
+            position: fixed;
+            /* 默认值，随后会被 JS 覆盖 (通过内联样式设置位置，方便灵活修改) */
+            background: #4a6fa5;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 40px;
+            font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            z-index: 200;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+            backdrop-filter: blur(4px);
+            background-color: rgba(74, 111, 165, 0.9);
+            transition: transform 0.2s ease, background 0.2s ease;
+            letter-spacing: 1px;
+        }
+        .finish-btn:hover {
+            background-color: rgba(55, 85, 130, 0.95);
+            transform: scale(1.02);
+        }
+        .finish-btn:active {
+            transform: scale(0.98);
+        }
+        
+        /* ========= 心情 Emoji 栏 - 完全可自定义位置、背景色/透明度 ========= */
+        /* 通过JS动态设置样式，支持自定义位置(坐标)和背景颜色+透明度 */
+        .emoji-bar {
+            position: fixed;
+            display: flex;
+            gap: 18px;
+            z-index: 150;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+            border: 1px solid rgba(111, 148, 205, 0.5);
+            font-family: system-ui, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+            border-radius: 60px;
+            padding: 8px 20px;
+            backdrop-filter: blur(8px);
+            transition: all 0.1s ease;
+        }
+        .emoji-btn {
+            font-size: 32px;
+            cursor: pointer;
+            transition: transform 0.2s ease, filter 0.1s;
+            background: transparent;
+            border: none;
+            padding: 4px 6px;
+            border-radius: 48px;
+            line-height: 1;
+            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.1));
+        }
+        .emoji-btn:hover {
+            transform: scale(1.25);
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.2));
+        }
+        .emoji-btn:active {
+            transform: scale(0.95);
+        }
+        /* 提示小标签样式 - 可独立但保持美观，不干扰自定义区域 */
+        .emoji-hint {
+            position: fixed;
+            bottom: 110px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.55);
+            color: #f0f0f0;
+            font-size: 12px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            pointer-events: none;
+            white-space: nowrap;
+            font-family: monospace;
+            backdrop-filter: blur(4px);
+            z-index: 150;
+            letter-spacing: 0.5px;
+        }
+        /* 使用 contenteditable 的透明覆盖层来处理中文输入 */
+        .text-editor-overlay {
+            position: fixed;
+            background: transparent;
+            color: transparent;
+            caret-color: rgba(50, 50, 70, 0.8);
+            border: none;
+            outline: none;
+            resize: none;
+            overflow: hidden;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: "Microsoft YaHei", "SimHei", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", monospace;
+            line-height: 1.4;
+            z-index: 10;
+            pointer-events: auto;
+            opacity: 0;
+        }
+        .text-editor-overlay:focus {
+            outline: none;
+        }
+        /* 响应式微调: 小屏幕下emoji稍小 */
+        @media (max-width: 700px) {
+            .emoji-btn { font-size: 26px; gap: 12px; }
+            .emoji-bar { padding: 6px 16px; gap: 12px; }
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+
+<script>
+    // ============================================================
+    // 动态波动线框系统: 等距横线 + 垂直竖线 + 方形外框 + 完美中文输入文本框
+    // 画布背景颜色和透明度可独立设置
+    // 使用 contenteditable 方式处理中文输入，不会出现拼音上屏问题
+    // 新增右下角 “我写完了” 按钮 → 跳转 4分析.html
+    // 【增强】点击“我写完了”时，自动将透明文本框中的内容保存到 localStorage，
+    //        以便下一个页面（4分析.html）调取并显示。
+    // 【新增可修改项】“我写完了” 按钮的位置可在 CONFIG.finishButtonConfig 中自由修改 (支持 left/right/bottom/top 混合定位)
+    // 其他所有功能保持不变，完全兼容原有体验。
+    // ============================================================
+    const CONFIG = {
+        // ----- 画布尺寸 -----
+        canvasWidth: 900,
+        canvasHeight: 700,
+        
+        // ----- 背景颜色设置 (RGBA 格式，可调节透明度) -----
+        backgroundColor: [204, 235, 240, 0],  // [R, G, B, A] A=0透明, A=255不透明
+        
+        // ----- 方形外框设置 -----
+        outerFrame: {
+            enabled: true,
+            x: 60,
+            y: 50,
+            width: 780,
+            height: 420,
+            strokeWeight: 2.5,
+            strokeColor: [111, 148, 205, 200],
+            rounded: false,
+            roundRadius: 0,
+            wave: {
+                enabled: true,
+                amplitude: 1,
+                frequency: 0.6,
+                speed: 0.06,
+            }
+        },
+        
+        // ----- 横线设置 -----
+        horizontalLines: {
+            lineLength: 720,
+            offsetX: 0,
+            startY: 100,
+            spacing: 40,
+            count: 9,
+            strokeWeight: 1.2,
+            strokeColor: [111, 148, 205, 180],
+            capRound: true,
+            wave: {
+                enabled: true,
+                amplitude: 0.6,
+                frequency: 0.2,
+                speed: 0.1,
+            }
+        },
+        
+        // ----- 垂直竖线设置 -----
+        verticalLine: {
+            lineLength: 380,
+            xPos: 120,
+            startY: 70,
+            strokeWeight: 1.8,
+            strokeColor: [103, 129, 178, 180],
+            capRound: true,
+            wave: {
+                enabled: true,
+                amplitude: 0.6,
+                frequency: 0.2,
+                speed: 0.1,
+            }
+        },
+        
+        // ----- 文本框设置 -----
+        textBox: {
+            enabled: true,
+            x: 120,
+            y: 100,
+            width: 700,
+            height: 480,
+            
+            // 文字样式
+            textColor: [0, 0, 0, 100],
+            fontSize: 16,
+            fontFamily: "Microsoft YaHei, SimHei, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', monospace",
+            lineHeight: 40,
+            letterSpacing: 1.15,
+            textAlign: "left",
+            
+            // 内边距
+            paddingLeft: 20,
+            paddingTop: 20,
+            
+            // 光标设置
+            cursorBlinkSpeed: 40,
+            showCursor: true,
+            
+            // 默认文本
+            defaultText: "...",
+        },
+        
+        // ========== 新增: 表情栏自定义配置 (位置 + 背景色 + 透明度) ==========
+        emojiBarConfig: {
+            enabled: true,
+            // 位置: 使用固定坐标 (相对于视口左下角基准, 但使用 left, bottom 或者 top? 为了灵活性，这里使用 bottom 和 left/right 组合)
+            // 默认位于方框下侧居中 (使用 left: 50%, transform: translateX(-50%), bottom: 30px)
+            // 但为了完全自定义，提供两种模式: 使用 bottom/left 或者 top/left。为了简便且满足“方框下侧”同时支持自定义坐标，
+            // 这里允许自定义: positionLeft (px), positionBottom (px), 或者也可以自定义 positionTop 但默认用 bottom。
+            // 为了方便自定义, 我们使用 bottom 距离屏幕底部的距离，以及 left 距离屏幕左边的距离 (可设为 auto 居中)
+            // 提供三个参数: leftOffset (像素), bottomOffset (像素), 以及背景颜色数组 [R,G,B,A]
+            leftOffset: null,        // 如果为 null 则居中对齐 (使用 transform)
+            bottomOffset: 130,        // 距离底部 30px
+            backgroundColor: [255, 255, 255, 210],  // 白色半透明 (RGBA) 可调节透明度
+            customLeftPx: null,      // 若设置具体像素值(例如 100) 则使用 left 定位，否则居中
+            // 附加: 如果希望完全用 top 方式可扩展，但为了保持简洁，提供 bottom 定位 + 可选 left 绝对坐标
+        },
+        
+        // ========== 【新增】“我写完了” 按钮位置完全自定义配置 ==========
+        // 支持绝对定位的 left, right, top, bottom 灵活组合，满足任何全局位置修改需求。
+        finishButtonConfig: {
+            // 方式1: 使用 left + bottom (经典右下角风格，默认值)
+            // 方式2: 可改为 left + top，或者 right + bottom，或者 right + top，或者 left + right 居中等等。
+            // 只要设置相应的数值即可，未设置的属性会被忽略(注释掉或设为null)
+            // 默认: 右下角，距离右边20px，距离底部90px (原来按钮位置: bottom:90px, right:20px)
+            right: 300,        // 距离视口右侧20px
+            bottom: 70,       // 距离视口底部90px
+            // 可选覆盖: 如果想用left定位, 设置 left: 具体数值, 并注释right; 想用top则设置top, 并注释bottom.
+            // 例如: 让按钮固定在左上角: left: 20, top: 20, 同时将 right和bottom设为 null。
+            // 为了方便修改，我们在此处提供注释示例:
+            // left: 20,        // 距离左侧20px (如果启用left则right失效)
+            // top: 20,         // 距离顶部20px (如果启用top则bottom失效)
+            // 完全灵活，支持组合。注意: left/right 同时只用一个方向；top/bottom 同时只用一个方向。
+        }
+    };
+    
+    // 心情列表 (常用emoji，表达各种心情)
+    const MOOD_EMOJIS = ["😊", "😂", "🥰", "😎", "😢", "😡", "🤔", "🥳", "😴", "🍕"];
+    
+    // 全局变量
+    let time = 0;
+    let blinkCounter = 0;
+    let isTextBoxFocused = false;
+    let editableText = "";
+    let cursorPosition = 0;
+    let overlayEditor = null;
+    let lastSyncText = "";
+    let emojiBarElement = null;      // 保存表情栏DOM元素引用，以便动态应用样式
+    let hintSpanElement = null;      // 提示小标签
+    let finishButton = null;         // 按钮引用，以便动态更新位置 (resize时也可保留)
+    
+    // 辅助函数: 应用描边样式
+    function applyStroke(colorArray, weight, roundCap) {
+        if (Array.isArray(colorArray)) {
+            if (colorArray.length === 3) stroke(colorArray[0], colorArray[1], colorArray[2]);
+            else if (colorArray.length === 4) stroke(colorArray[0], colorArray[1], colorArray[2], colorArray[3]);
+            else stroke(0);
+        } else {
+            stroke(colorArray);
+        }
+        strokeWeight(weight);
+        if (roundCap) {
+            strokeCap(ROUND);
+        } else {
+            strokeCap(SQUARE);
+        }
+    }
+    
+    function applyFill(colorArray) {
+        if (Array.isArray(colorArray)) {
+            if (colorArray.length === 3) fill(colorArray[0], colorArray[1], colorArray[2]);
+            else if (colorArray.length === 4) fill(colorArray[0], colorArray[1], colorArray[2], colorArray[3]);
+            else fill(255);
+        } else {
+            fill(colorArray);
+        }
+    }
+    
+    // 绘制波浪线段
+    function drawWaveHorizontalLine(x1, y, x2, waveParams, timeValue) {
+        if (!waveParams.enabled) {
+            line(x1, y, x2, y);
+            return;
+        }
+        const segments = 40;
+        const step = (x2 - x1) / segments;
+        beginShape();
+        for (let i = 0; i <= segments; i++) {
+            const x = x1 + i * step;
+            const waveOffset = waveParams.amplitude * sin(x * waveParams.frequency + timeValue * waveParams.speed);
+            vertex(x, y + waveOffset);
+        }
+        endShape();
+    }
+    
+    function drawWaveVerticalLine(x, y1, y2, waveParams, timeValue) {
+        if (!waveParams.enabled) {
+            line(x, y1, x, y2);
+            return;
+        }
+        const segments = 40;
+        const step = (y2 - y1) / segments;
+        beginShape();
+        for (let i = 0; i <= segments; i++) {
+            const y = y1 + i * step;
+            const waveOffset = waveParams.amplitude * sin(y * waveParams.frequency + timeValue * waveParams.speed);
+            vertex(x + waveOffset, y);
+        }
+        endShape();
+    }
+    
+    function drawWaveRectangle(frame, timeValue) {
+        const { x, y, width: w, height: h, strokeWeight: sw, strokeColor } = frame;
+        const waveParams = frame.wave;
+        push();
+        noFill();
+        applyStroke(strokeColor, sw, false);
+        if (!waveParams.enabled) {
+            rect(x, y, w, h);
+        } else {
+            const { amplitude, frequency, speed } = waveParams;
+            beginShape();
+            for (let i = 0; i <= 50; i++) {
+                const tx = x + (w * i / 50);
+                const waveOffset = amplitude * sin(tx * frequency + timeValue * speed);
+                vertex(tx, y + waveOffset);
+            }
+            endShape();
+            beginShape();
+            for (let i = 0; i <= 50; i++) {
+                const ty = y + (h * i / 50);
+                const waveOffset = amplitude * sin(ty * frequency + timeValue * speed);
+                vertex(x + w + waveOffset, ty);
+            }
+            endShape();
+            beginShape();
+            for (let i = 0; i <= 50; i++) {
+                const tx = x + w - (w * i / 50);
+                const waveOffset = amplitude * sin(tx * frequency + timeValue * speed);
+                vertex(tx, y + h + waveOffset);
+            }
+            endShape();
+            beginShape();
+            for (let i = 0; i <= 50; i++) {
+                const ty = y + h - (h * i / 50);
+                const waveOffset = amplitude * sin(ty * frequency + timeValue * speed);
+                vertex(x + waveOffset, ty);
+            }
+            endShape();
+        }
+        pop();
+    }
+    
+    // 获取光标屏幕位置
+    function getCursorScreenPosition(tb, textBeforeCursor) {
+        textSize(tb.fontSize);
+        textFont(tb.fontFamily);
+        textLeading(tb.lineHeight);
+        
+        const textStartX = tb.x + tb.paddingLeft;
+        const textStartY = tb.y + tb.paddingTop;
+        const beforeLines = textBeforeCursor.split('\n');
+        const lineIndex = beforeLines.length - 1;
+        const currentLineText = beforeLines[lineIndex] || "";
+        
+        let yOffset = 0;
+        for (let i = 0; i < lineIndex; i++) {
+            yOffset += tb.lineHeight;
+        }
+        
+        let xOffset = 0;
+        for (let i = 0; i < currentLineText.length; i++) {
+            xOffset += textWidth(currentLineText[i]) * tb.letterSpacing;
+        }
+        
+        let startX = textStartX;
+        if (tb.textAlign === "center") {
+            let totalWidth = 0;
+            for (let ch of currentLineText) totalWidth += textWidth(ch) * tb.letterSpacing;
+            startX = tb.x + tb.width / 2 - totalWidth / 2;
+        } else if (tb.textAlign === "right") {
+            let totalWidth = 0;
+            for (let ch of currentLineText) totalWidth += textWidth(ch) * tb.letterSpacing;
+            startX = tb.x + tb.width - tb.paddingLeft - totalWidth;
+        }
+        
+        return { x: startX + xOffset, y: textStartY + yOffset };
+    }
+    
+    // 绘制文本
+    function drawText() {
+        const tb = CONFIG.textBox;
+        if (!tb.enabled) return;
+        
+        push();
+        textSize(tb.fontSize);
+        textFont(tb.fontFamily);
+        textLeading(tb.lineHeight);
+        applyFill(tb.textColor);
+        
+        if (tb.textAlign === "center") textAlign(CENTER, TOP);
+        else if (tb.textAlign === "right") textAlign(RIGHT, TOP);
+        else textAlign(LEFT, TOP);
+        
+        const textStartX = tb.x + tb.paddingLeft;
+        const textStartY = tb.y + tb.paddingTop;
+        const lines = editableText.split('\n');
+        let currentY = textStartY;
+        
+        for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+            const line = lines[lineIdx];
+            let currentX = textStartX;
+            
+            if (tb.textAlign === "center") {
+                let totalWidth = 0;
+                for (let ch of line) totalWidth += textWidth(ch) * tb.letterSpacing;
+                currentX = tb.x + tb.width / 2 - totalWidth / 2;
+            } else if (tb.textAlign === "right") {
+                let totalWidth = 0;
+                for (let ch of line) totalWidth += textWidth(ch) * tb.letterSpacing;
+                currentX = tb.x + tb.width - tb.paddingLeft - totalWidth;
+            }
+            
+            for (let ch of line) {
+                const charWidth = textWidth(ch);
+                text(ch, currentX, currentY);
+                currentX += charWidth * tb.letterSpacing;
+            }
+            currentY += tb.lineHeight;
+        }
+        
+        // 绘制光标
+        if (isTextBoxFocused && CONFIG.textBox.showCursor) {
+            blinkCounter++;
+            if (blinkCounter % CONFIG.textBox.cursorBlinkSpeed < CONFIG.textBox.cursorBlinkSpeed / 2) {
+                const textBeforeCursor = editableText.substring(0, cursorPosition);
+                const cursorPos = getCursorScreenPosition(tb, textBeforeCursor);
+                stroke(tb.textColor[0], tb.textColor[1], tb.textColor[2], 200);
+                strokeWeight(2);
+                line(cursorPos.x, cursorPos.y, cursorPos.x, cursorPos.y + tb.fontSize);
+            }
+        }
+        pop();
+    }
+    
+    // 更新覆盖层位置和样式
+    function updateOverlayPosition() {
+        if (!overlayEditor) return;
+        const tb = CONFIG.textBox;
+        const textStartX = tb.x + tb.paddingLeft;
+        const textStartY = tb.y + tb.paddingTop;
+        
+        overlayEditor.style.left = textStartX + 'px';
+        overlayEditor.style.top = textStartY + 'px';
+        overlayEditor.style.width = (tb.width - tb.paddingLeft * 2) + 'px';
+        overlayEditor.style.height = (tb.height - tb.paddingTop * 2) + 'px';
+        overlayEditor.style.fontSize = tb.fontSize + 'px';
+        overlayEditor.style.fontFamily = tb.fontFamily;
+        overlayEditor.style.lineHeight = tb.lineHeight + 'px';
+        overlayEditor.style.letterSpacing = tb.letterSpacing + 'px';
+        
+        if (tb.textAlign === "center") overlayEditor.style.textAlign = "center";
+        else if (tb.textAlign === "right") overlayEditor.style.textAlign = "right";
+        else overlayEditor.style.textAlign = "left";
+    }
+    
+    // 同步覆盖层内容到画布文本
+    function syncFromOverlay() {
+        if (!overlayEditor) return;
+        const newText = overlayEditor.innerText;
+        if (newText !== editableText) {
+            editableText = newText;
+            const selection = window.getSelection();
+            if (selection.rangeCount > 0) {
+                const range = selection.getRangeAt(0);
+                const preCaretRange = range.cloneRange();
+                preCaretRange.selectNodeContents(overlayEditor);
+                preCaretRange.setEnd(range.endContainer, range.endOffset);
+                cursorPosition = preCaretRange.toString().length;
+            } else {
+                cursorPosition = editableText.length;
+            }
+        }
+    }
+    
+    // 同步画布文本到覆盖层
+    function syncToOverlay() {
+        if (!overlayEditor) return;
+        if (overlayEditor.innerText !== editableText) {
+            overlayEditor.innerText = editableText;
+            setCursorInOverlay(cursorPosition);
+        }
+    }
+    
+    // 在覆盖层中设置光标位置
+    function setCursorInOverlay(position) {
+        if (!overlayEditor) return;
+        if (!overlayEditor.firstChild && overlayEditor.childNodes.length === 0) {
+            overlayEditor.innerText = editableText;
+        }
+        try {
+            let currentPos = 0;
+            let targetNode = null;
+            let targetOffset = 0;
+            
+            function findPosition(node) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    const length = node.textContent.length;
+                    if (currentPos + length >= position) {
+                        targetNode = node;
+                        targetOffset = position - currentPos;
+                        return true;
+                    }
+                    currentPos += length;
+                } else if (node.nodeType === Node.ELEMENT_NODE) {
+                    for (let child of node.childNodes) {
+                        if (findPosition(child)) return true;
+                    }
+                }
+                return false;
+            }
+            
+            findPosition(overlayEditor);
+            
+            if (targetNode) {
+                const range = document.createRange();
+                range.setStart(targetNode, targetOffset);
+                range.collapse(true);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+            } else {
+                const range = document.createRange();
+                range.selectNodeContents(overlayEditor);
+                range.collapse(false);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+            }
+        } catch(e) { console.warn(e); }
+    }
+    
+    function onOverlayInput() {
+        syncFromOverlay();
+        lastSyncText = editableText;
+    }
+    
+    function onOverlayKeydown(e) {
+        if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            document.execCommand('insertText', false, '\n');
+            syncFromOverlay();
+            return;
+        }
+        setTimeout(() => {
+            syncFromOverlay();
+        }, 0);
+    }
+    
+    function focusTextBox() {
+        isTextBoxFocused = true;
+        blinkCounter = 0;
+        if (overlayEditor) {
+            overlayEditor.style.opacity = '0.01';
+            overlayEditor.focus();
+            setCursorInOverlay(cursorPosition);
+        }
+        const statusDiv = document.getElementById('statusMsg');
+        if (statusDiv) statusDiv.innerHTML = '✏️ 正在编辑 | 完美支持中文输入法';
+    }
+    
+    function blurTextBox() {
+        isTextBoxFocused = false;
+        if (overlayEditor) {
+            overlayEditor.style.opacity = '0';
+            overlayEditor.blur();
+        }
+        const statusDiv = document.getElementById('statusMsg');
+        if (statusDiv) statusDiv.innerHTML = '💡 点击文字区域开始输入文字 | 点击心情emoji插入表情';
+    }
+    
+    function isMouseInTextBox(mouseX, mouseY) {
+        const tb = CONFIG.textBox;
+        return mouseX >= tb.x && mouseX <= tb.x + tb.width &&
+               mouseY >= tb.y && mouseY <= tb.y + tb.height;
+    }
+    
+    function setCursorByMouse(mouseX, mouseY) {
+        const tb = CONFIG.textBox;
+        textSize(tb.fontSize);
+        textFont(tb.fontFamily);
+        textLeading(tb.lineHeight);
+        
+        const textStartX = tb.x + tb.paddingLeft;
+        const textStartY = tb.y + tb.paddingTop;
+        const lines = editableText.split('\n');
+        
+        let clickedLineIndex = Math.floor((mouseY - textStartY) / tb.lineHeight);
+        clickedLineIndex = constrain(clickedLineIndex, 0, lines.length - 1);
+        
+        let charPos = 0;
+        for (let i = 0; i < clickedLineIndex; i++) {
+            charPos += lines[i].length + 1;
+        }
+        
+        const currentLine = lines[clickedLineIndex];
+        let currentX = textStartX;
+        
+        if (tb.textAlign === "center") {
+            let totalWidth = 0;
+            for (let ch of currentLine) totalWidth += textWidth(ch) * tb.letterSpacing;
+            currentX = tb.x + tb.width / 2 - totalWidth / 2;
+        } else if (tb.textAlign === "right") {
+            let totalWidth = 0;
+            for (let ch of currentLine) totalWidth += textWidth(ch) * tb.letterSpacing;
+            currentX = tb.x + tb.width - tb.paddingLeft - totalWidth;
+        }
+        
+        let charIndex = 0;
+        for (let i = 0; i <= currentLine.length; i++) {
+            let nextX = currentX;
+            if (i < currentLine.length) {
+                nextX += textWidth(currentLine[i]) * tb.letterSpacing;
+            }
+            const midX = (currentX + nextX) / 2;
+            if (mouseX <= midX) {
+                charIndex = i;
+                break;
+            }
+            currentX = nextX;
+        }
+        
+        cursorPosition = charPos + charIndex;
+        if (isTextBoxFocused && overlayEditor) {
+            setCursorInOverlay(cursorPosition);
+        }
+    }
+    
+    // 心情Emoji插入逻辑
+    function insertEmojiAtCursor(emoji) {
+        if (!isTextBoxFocused) {
+            focusTextBox();
+            setTimeout(() => {
+                performInsert(emoji);
+            }, 10);
+        } else {
+            performInsert(emoji);
+        }
+    }
+    
+    function performInsert(emoji) {
+        if (cursorPosition < 0) cursorPosition = 0;
+        if (cursorPosition > editableText.length) cursorPosition = editableText.length;
+        
+        const before = editableText.substring(0, cursorPosition);
+        const after = editableText.substring(cursorPosition);
+        editableText = before + emoji + after;
+        cursorPosition += emoji.length;
+        
+        if (overlayEditor) {
+            overlayEditor.innerText = editableText;
+            setCursorInOverlay(cursorPosition);
+        }
+        syncToOverlay();
+        if (overlayEditor && document.activeElement !== overlayEditor) {
+            overlayEditor.focus();
+            setCursorInOverlay(cursorPosition);
+        }
+        isTextBoxFocused = true;
+    }
+    
+    // ========== 【关键修改】跳转功能 + 自动保存文本框内容 ==========
+    // 存储键名，与4分析.html保持一致
+    const STORAGE_KEY = 'daily_journal_snapshot';
+    
+    function navigateToFour() {
+        // 在跳转前，将透明文本框中的内容保存到 localStorage
+        if (typeof editableText !== 'undefined' && editableText !== null) {
+            try {
+                localStorage.setItem(STORAGE_KEY, editableText);
+                console.log("✅ 日记内容已保存到 localStorage，长度:", editableText.length);
+            } catch(e) {
+                console.warn("存储失败:", e);
+            }
+        } else {
+            console.warn("editableText 未定义，无法保存");
+        }
+        window.location.href = "4分析.html";
+    }
+    
+    // 自定义表情栏样式 (位置、背景色和透明度)
+    function applyEmojiBarCustomStyle() {
+        if (!emojiBarElement) return;
+        const cfg = CONFIG.emojiBarConfig;
+        if (!cfg.enabled) {
+            if (emojiBarElement) emojiBarElement.style.display = 'none';
+            if (hintSpanElement) hintSpanElement.style.display = 'none';
+            return;
+        }
+        emojiBarElement.style.display = 'flex';
+        if (hintSpanElement) hintSpanElement.style.display = 'block';
+        
+        const bgColor = cfg.backgroundColor;
+        if (bgColor && bgColor.length >= 3) {
+            const alpha = bgColor.length === 4 ? bgColor[3] : 255;
+            emojiBarElement.style.backgroundColor = `rgba(${bgColor[0]}, ${bgColor[1]}, ${bgColor[2]}, ${alpha / 255})`;
+        } else {
+            emojiBarElement.style.backgroundColor = 'rgba(255, 255, 255, 0.85)';
+        }
+        
+        if (cfg.customLeftPx !== null && !isNaN(cfg.customLeftPx)) {
+            emojiBarElement.style.left = cfg.customLeftPx + 'px';
+            emojiBarElement.style.transform = 'none';
+        } else {
+            emojiBarElement.style.left = '50%';
+            emojiBarElement.style.transform = 'translateX(-50%)';
+        }
+        const bottomVal = (cfg.bottomOffset !== undefined) ? cfg.bottomOffset : 30;
+        emojiBarElement.style.bottom = bottomVal + 'px';
+        emojiBarElement.style.top = 'auto';
+    }
+    
+    // 【新增】应用“我写完了”按钮自定义全局位置
+    function applyFinishButtonPosition() {
+        if (!finishButton) return;
+        const posCfg = CONFIG.finishButtonConfig;
+        // 重置可能存在的内联样式，保证清晰
+        finishButton.style.left = '';
+        finishButton.style.right = '';
+        finishButton.style.top = '';
+        finishButton.style.bottom = '';
+        // 根据配置组合: 优先级 left/right 选择其一，top/bottom 选择其一
+        if (posCfg.left !== undefined && posCfg.left !== null) {
+            finishButton.style.left = posCfg.left + 'px';
+        } else if (posCfg.right !== undefined && posCfg.right !== null) {
+            finishButton.style.right = posCfg.right + 'px';
+        }
+        if (posCfg.top !== undefined && posCfg.top !== null) {
+            finishButton.style.top = posCfg.top + 'px';
+        } else if (posCfg.bottom !== undefined && posCfg.bottom !== null) {
+            finishButton.style.bottom = posCfg.bottom + 'px';
+        }
+        // 确保按钮显示
+        finishButton.style.position = 'fixed';
+    }
+    
+    function setup() {
+        const cnv = createCanvas(CONFIG.canvasWidth, CONFIG.canvasHeight);
+        cnv.parent(document.body);
+        pixelDensity(displayDensity());
+        frameRate(60);
+        
+        editableText = CONFIG.textBox.defaultText;
+        cursorPosition = editableText.length;
+        
+        overlayEditor = document.createElement('div');
+        overlayEditor.className = 'text-editor-overlay';
+        overlayEditor.setAttribute('contenteditable', 'true');
+        overlayEditor.innerText = editableText;
+        overlayEditor.style.position = 'fixed';
+        overlayEditor.style.background = 'transparent';
+        overlayEditor.style.color = 'transparent';
+        overlayEditor.style.caretColor = 'rgba(50, 50, 70, 0.8)';
+        overlayEditor.style.border = 'none';
+        overlayEditor.style.outline = 'none';
+        overlayEditor.style.whiteSpace = 'pre-wrap';
+        overlayEditor.style.wordWrap = 'break-word';
+        overlayEditor.style.overflow = 'auto';
+        overlayEditor.style.pointerEvents = 'auto';
+        overlayEditor.style.zIndex = '20';
+        overlayEditor.style.opacity = '0';
+        document.body.appendChild(overlayEditor);
+        updateOverlayPosition();
+        
+        overlayEditor.addEventListener('input', onOverlayInput);
+        overlayEditor.addEventListener('keydown', onOverlayKeydown);
+        overlayEditor.addEventListener('focus', () => {
+            isTextBoxFocused = true;
+            const statusDiv = document.getElementById('statusMsg');
+            if (statusDiv) statusDiv.innerHTML = '✏️ 正在编辑 | 完美支持中文输入法';
+        });
+        overlayEditor.addEventListener('blur', () => {
+            isTextBoxFocused = false;
+            const statusDiv = document.getElementById('statusMsg');
+            if (statusDiv) statusDiv.innerHTML = '💡 点击文字区域开始输入文字 | 点击心情emoji插入表情';
+        });
+        
+        cnv.mousePressed(() => {
+            if (isMouseInTextBox(mouseX, mouseY)) {
+                focusTextBox();
+                setCursorByMouse(mouseX, mouseY);
+            } else {
+                blurTextBox();
+            }
+        });
+        
+        window.addEventListener('resize', () => {
+            updateOverlayPosition();
+        });
+        
+        // 创建按钮，并应用完全自定义的位置
+        finishButton = document.createElement('button');
+        finishButton.innerText = '我写完了';
+        finishButton.className = 'finish-btn';
+        finishButton.addEventListener('click', navigateToFour);
+        document.body.appendChild(finishButton);
+        applyFinishButtonPosition();   // 根据配置动态定位按钮
+        
+        // 创建表情栏
+        emojiBarElement = document.createElement('div');
+        emojiBarElement.className = 'emoji-bar';
+        MOOD_EMOJIS.forEach(emoji => {
+            const btn = document.createElement('button');
+            btn.innerText = emoji;
+            btn.className = 'emoji-btn';
+            btn.setAttribute('aria-label', `心情表情${emoji}`);
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                insertEmojiAtCursor(emoji);
+            });
+            emojiBarElement.appendChild(btn);
+        });
+        document.body.appendChild(emojiBarElement);
+        
+        hintSpanElement = document.createElement('div');
+       
+        document.body.appendChild(hintSpanElement);
+        
+        applyEmojiBarCustomStyle();
+        
+        emojiBarElement.addEventListener('mousedown', (e) => e.stopPropagation());
+        hintSpanElement.addEventListener('mousedown', (e) => e.stopPropagation());
+        
+        window.updateEmojiBarStyle = applyEmojiBarCustomStyle;
+        window.updateFinishButtonPos = applyFinishButtonPosition;
+    }
+    
+    function draw() {
+        time = frameCount;
+        const bg = CONFIG.backgroundColor;
+        if (Array.isArray(bg)) {
+            if (bg.length === 3) background(bg[0], bg[1], bg[2]);
+            else if (bg.length === 4) {
+                clear();
+                push();
+                noStroke();
+                fill(bg[0], bg[1], bg[2], bg[3]);
+                rect(0, 0, width, height);
+                pop();
+            } else background(255);
+        } else background(bg);
+        
+        updateOverlayPosition();
+        if (overlayEditor && document.activeElement !== overlayEditor) syncToOverlay();
+        
+        const frame = CONFIG.outerFrame;
+        if (frame.enabled) drawWaveRectangle(frame, time);
+        
+        const h = CONFIG.horizontalLines;
+        const lineLen = h.lineLength;
+        const startY = h.startY;
+        const spacing = h.spacing;
+        const count = h.count;
+        const offsetX = h.offsetX;
+        const baseLeftX = (width / 2) - (lineLen / 2) + offsetX;
+        push();
+        applyStroke(h.strokeColor, h.strokeWeight, h.capRound);
+        for (let i = 0; i < count; i++) {
+            const y = startY + i * spacing;
+            drawWaveHorizontalLine(baseLeftX, y, baseLeftX + lineLen, h.wave, time);
+        }
+        pop();
+        
+        const v = CONFIG.verticalLine;
+        const vLen = v.lineLength;
+        const vX = v.xPos;
+        const vStart = v.startY;
+        const vEnd = vStart + vLen;
+        push();
+        applyStroke(v.strokeColor, v.strokeWeight, v.capRound);
+        drawWaveVerticalLine(vX, vStart, vEnd, v.wave, time);
+        pop();
+        
+        drawText();
+    }
+    
+    window.setup = setup;
+</script>
+</body>
+</html>
